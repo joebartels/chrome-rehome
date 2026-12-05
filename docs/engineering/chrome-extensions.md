@@ -8,7 +8,7 @@ Chrome can terminate an idle extension worker and revive it for an event. Worker
 
 Register required listeners synchronously during startup, before waiting for storage or other initialization. Chrome needs those registrations to deliver waking events. In this project, the [entry point](../../src/background/index.ts) wires listeners immediately and handlers await readiness afterward. This follows Chrome's [service worker event registration guidance](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/events).
 
-Use persistent settings for durable user choices and session storage for state that must survive worker suspension but not extension or browser restart. Chrome clears `storage.session` on extension disable, reload or update and on browser restart. These lifetimes are documented in the [Storage API](https://developer.chrome.com/docs/extensions/reference/api/storage#storage_areas). They explain why protection, recent tabs and the journal survive worker loss but cannot be treated as permanent records.
+Use persistent settings for durable user choices and session storage for state that must survive worker suspension but not extension or browser restart. Chrome clears `storage.session` on extension disable, reload or update and on browser restart. These lifetimes are documented in the [Storage API](https://developer.chrome.com/docs/extensions/reference/api/storage#storage_areas). They explain why protection, recent actions and the journal survive worker loss but cannot be treated as permanent records.
 
 ## Observe documents without inventing atomicity
 
@@ -24,7 +24,7 @@ The [manifest](../../manifest.json) is the authoritative permission inventory. E
 
 The current package has no content scripts, remote executable code or telemetry. Package checks restrict executable loading and network primitives, as well as bundled files and entry points. A proposed dependency or permission must preserve these guarantees or explicitly change and test the product contract; convenience in a test harness is not a production requirement.
 
-Incognito access is user-controlled in Chrome's extension settings. Even when granted, normal and incognito identities, targets and recent-tab displays remain separate. URLs and titles are live browsing data, not suitable diagnostic payloads. The [diagnostic implementation](../../src/diagnostics/diagnostics.ts) deliberately accepts only bounded, limited metadata and is disabled by default.
+Incognito access is user-controlled in Chrome's extension settings. Even when granted, normal and incognito identities, targets and action histories remain separate. URLs and titles are live browsing data, not suitable diagnostic payloads. The [diagnostic implementation](../../src/diagnostics/diagnostics.ts) deliberately accepts only bounded, limited metadata and is disabled by default.
 
 ## Test platform behavior in the platform
 

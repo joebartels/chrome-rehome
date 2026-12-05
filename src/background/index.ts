@@ -1,4 +1,7 @@
-import { registerRecentTabTracker } from '../browser/recent-tab-tracker';
+import { isProtected } from '../planning/protections';
+import { historyKey, recordActions } from '../browser/action-history';
+import { recoveryWindow } from '../browser/recovery-window';
+import { recoverAction } from '../browser/action-recovery';
 import { registerProtectionIndicator } from '../browser/protection-indicator';
 import { registerTabContextMenu } from '../browser/tab-context-menu';
 import { createStatusNotifier } from '../browser/control-status-hints';
@@ -35,13 +38,15 @@ const controls = createControlService({ config, protections: createProtectionRep
   nativeTargets: createNativeControlTargets(chrome), whenReady: (): Promise<void> => coordinator.initialize(),
   runtime: () => !recoveryInitialized ? 'checking' : recovery.isReady() ? 'ready' : 'blocked' });
 controls.subscribe(notifyStatus);
-const consume = createPlacementConsumer({ tracker, port, journal, diagnostics });
+const queue = createOperationQueue();
+const consume = createPlacementConsumer({ tracker, port, journal, diagnostics,
+  record: (plan, result) => recordActions(chrome.storage.session, plan, result) });
 const coordinator = createCoordinator({
   config,
   controls,
   tracker,
   recovery: { async initialize() { try { await recovery.initialize(); } finally { recoveryInitialized = true; notifyStatus(); } }, isReady: recovery.isReady },
-  queue: createOperationQueue(),
+  queue,
   diagnostics,
   async consume(event, context) { try { await consume(event, context); } finally { notifyStatus(); } },
 });
@@ -49,7 +54,24 @@ const reportFailure = () => { diagnostics.record({ code: 'operation-failed' }); 
 
 tabMenu = registerTabContextMenu(chrome, controls, reportFailure);
 protectionIndicator = registerProtectionIndicator(chrome, controls, reportFailure);
-registerControlMessages(chrome.runtime, controls);
+registerControlMessages(chrome.runtime, controls, async (id, windowId, sender) => {
+  const window = await recoveryWindow(chrome, sender, windowId);
+  if (!window) return false;
+  await coordinator.initialize();
+  return queue.run(async () => {
+    if (!recovery.isReady() || !controls.getProtectedTabs()) return false;
+    return recoverAction(chrome, id, windowId, window.incognito, {
+      allow: controls.allowReopenedDuplicate,
+      isAllowed: hint => isProtected({id: hint.tabId, incognito: hint.incognito}, controls.getProtectedTabs() ?? [], 'allowDuplicates'),
+    });
+  });
+});
 registerEvents(chrome, coordinator, reportFailure);
-registerRecentTabTracker(chrome, reportFailure);
+chrome.windows.onRemoved.addListener(() => {
+  void queue.run(async () => {
+    if (!(await chrome.windows.getAll()).some(window => window.incognito)) {
+      await chrome.storage.session.remove(historyKey(true));
+    }
+  }).catch(reportFailure);
+});
 void coordinator.initialize().catch(() => { reportFailure(); }).finally(notifyStatus);

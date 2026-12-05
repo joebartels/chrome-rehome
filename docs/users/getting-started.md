@@ -9,7 +9,7 @@ ChromeReHome brings newly opened pages into your existing tab organization. When
 3. Choose **Load unpacked** and select the built **dist** folder. Do not select the repository's source folder.
 4. Pin ChromeReHome in the Chrome toolbar, then click its icon.
 
-A fresh installation starts **Paused**. Recent tabs work while paused, so you can try switching tabs before enabling automatic grouping and duplicate closure.
+A fresh installation starts **Paused**. Recent actions starts empty and fills as the extension groups tabs or closes duplicates.
 
 ## Try one rule
 

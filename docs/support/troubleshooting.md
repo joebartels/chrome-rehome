@@ -13,7 +13,7 @@ If the popup is Active, check these common causes:
 - An existing duplicate supplies a different group or window. Its location takes priority over the grouping rule.
 - Chrome cannot provide the document information needed to verify the operation, or a navigation or tab change interrupted the checks. Try a fresh link after the tabs settle.
 
-Only HTTP and HTTPS pages participate in automatic grouping and duplicate replacement. A local file can appear in Recent tabs without being eligible for those operations.
+Only HTTP and HTTPS pages participate in automatic grouping and duplicate replacement.
 
 ## An edit did not save
 
@@ -49,11 +49,11 @@ Manual protection is [session-only](../users/features.md#keep-a-tab). After relo
 
 If **Toggle tab protection** is absent from the tab's right-click menu, use the popup. The menu needs native support from Chrome; its absence does not by itself mean automatic processing is broken.
 
-## Recent tabs are empty or a row no longer works
+## Recent actions are empty or undo is unavailable
 
-The list clears on extension and browser restarts. Open or select web, local-file, or new tabs to populate it again. It is a recent-tab list, not a full inventory or browsing history. Normal and incognito windows show separate lists.
+Open or select a tab normally and the list can remain empty. An entry appears when ChromeReHome verifies that it moved a tab or closed a duplicate. History clears on extension or browser restart. Normal and private windows show separate lists.
 
-A tab may close or move while the popup is open. Reopen the popup or use **Retry recent tabs** if offered. Automatic processing can remain paused while you use this list.
+Undo requires the recorded document, destination and original window or group to remain available. A reopened page loads its saved URL. After **Recovery unconfirmed**, inspect the affected tabs. ChromeReHome will not repeat an uncertain browser command.
 
 ## Report a reproducible problem
 

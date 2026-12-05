@@ -172,10 +172,10 @@ describe('worker event registration', () => {
     };
     const expectTabListeners = () => {
       expect(fake.tabs.onUpdated.listeners.size).toBe(2);
-      expect(fake.tabs.onRemoved.listeners.size).toBe(3);
-      expect(fake.tabs.onReplaced.listeners.size).toBe(3);
-      expect(recentEvents.onCreated.listeners.size).toBe(2);
-      expect(recentEvents.onActivated.listeners.size).toBe(2);
+      expect(fake.tabs.onRemoved.listeners.size).toBe(2);
+      expect(fake.tabs.onReplaced.listeners.size).toBe(2);
+      expect(recentEvents.onCreated.listeners.size).toBe(1);
+      expect(recentEvents.onActivated.listeners.size).toBe(1);
     };
     let sessionRead!: () => void;
     const sessionStarted = new Promise<void>(resolve => { sessionRead = resolve; });
@@ -191,7 +191,7 @@ describe('worker event registration', () => {
     const menuClicks = event<Parameters<typeof chrome.contextMenus.onClicked.addListener>[0]>();
     const contextMenus = { onClicked: menuClicks, update: vi.fn((_id, _properties, callback) => callback()), create: vi.fn(), remove: vi.fn((_id, callback) => callback()) };
     const messages = event<Parameters<typeof chrome.runtime.onMessage.addListener>[0]>();
-    vi.stubGlobal('chrome', { ...fake, contextMenus,
+    vi.stubGlobal('chrome', { ...fake, contextMenus, windows: { onRemoved: event() },
       tabs: { ...fake.tabs, ...recentEvents, onAttached: event(), query: vi.fn(async () => []) },
       action: { setBadgeText: vi.fn(async () => {}), setTitle: vi.fn(async () => {}) }, runtime: { ...fake.runtime, sendMessage: vi.fn(async () => {}), id: 'self',
       getURL: (path: string) => `chrome-extension://self/${path}`, onMessage: messages } });

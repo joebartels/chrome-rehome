@@ -4,7 +4,7 @@ import { selectCandidates, type CandidateNavigation, type CandidateTab, type Dup
 import { planGroupDestination, type DestinationGroup } from './group-destination';
 
 export type PlacementGroup = DestinationGroup & Readonly<{ shared?: boolean }>;
-export type PlacementSnapshot = Readonly<{ tabs: readonly (CandidateTab & Readonly<{active?: boolean}>)[]; groups: readonly PlacementGroup[] }>;
+export type PlacementSnapshot = Readonly<{ tabs: readonly (CandidateTab & Readonly<{active?: boolean; title?: string}>)[]; groups: readonly PlacementGroup[] }>;
 export type PlacementDocument = Readonly<{
   tabId: number; documentId: string; url: string; documentLifecycle: string; frameType: string; parentFrameId: number; errorOccurred: boolean;
 }>;

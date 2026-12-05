@@ -41,6 +41,7 @@ it.each(['link', 'start_page'])('%s inherits the ungrouped location despite a ru
   await f.coordinator.handle({ ...input(), transitionType });
   expect(f.mutations).toEqual([1]);
   expect(f.removed).toEqual([2]);
+  expect(f.actions).toMatchObject([{kind:'closed', url:'https://example.com/'}, {kind:'moved', tabId:1, from:{windowId:10}, to:{windowId:20,index:0}}]);
   expect(new Set(f.frames)).toEqual(new Set([1, 2]));
   const result = await f.port.read();
   expect(result.tabs.map(tab => tab.id)).toEqual([1]);
@@ -72,6 +73,7 @@ it.each(['link', 'start_page'])('%s cannot mutate when disabled, recovery blocke
     await pending;
     expect(f.mutations).toEqual([]);
     expect(f.removed).toEqual([]);
+    expect(f.actions).toEqual([]);
     expect((await f.port.read()).tabs.map(tab => tab.id)).toEqual([1, 2]);
   }
 });

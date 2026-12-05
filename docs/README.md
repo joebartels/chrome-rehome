@@ -5,7 +5,7 @@ Start with the guide that fits what you want to do.
 ## Use ChromeReHome
 
 - [Get started](users/getting-started.md): build, load, and try the extension.
-- [Features](users/features.md): grouping, duplicate replacement, protection, and recent tabs.
+- [Features](users/features.md): grouping, duplicate replacement, protection, and recent actions.
 - [Write rules](users/rules.md): choose what belongs together and what counts as a duplicate.
 - [Troubleshoot a problem](support/troubleshooting.md): check status and recover safely.
 - [Understand privacy](support/privacy.md): permissions, stored data, and sharing diagnostics.

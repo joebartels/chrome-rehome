@@ -42,14 +42,16 @@ Under the corresponding feature in Settings, each exception appears with the liv
 
 On Chrome versions that support the tab-strip menu, **Toggle tab protection** enables both exceptions for the right-clicked tab. Using it on a tab with both exceptions clears both. This also works while processing is paused. A lock badge marks a tab with either exception. The popup shows the individual choices.
 
-## Recent tabs
+## Recent actions
 
-Expand **Recent tabs** in the popup to see recently opened or selected tabs across windows. Background opens count, as does selection during a re-home. Click a row to switch to the existing tab and bring its window forward; a collapsed destination group opens so the tab is visible.
+The popup shows the last 12 verified tab closures and moves in your browsing context, newest first. Entries survive worker suspension and clear on extension or browser restart. You can use them while processing is paused.
 
-Recent tabs work while automatic processing is paused. They include web pages, local files, and new tabs, but are not a complete browsing history. The list clears when the extension or browser restarts and fills again as you open or select tabs.
+**Reopen tab** opens the closed page’s address with **Allow duplicates** already enabled for that tab. It uses the original window if available, otherwise the popup’s window. The page loads afresh. Its form contents and back history cannot be recovered from the address.
+
+**Undo move** returns the tab to its previous window and group when its document and recorded placement still match and the original destination exists. A tab you have since moved or navigated can show **Undo unavailable**. After an interrupted recovery, **Recovery unconfirmed** means you should check your tabs before taking further action.
 
 ## Incognito
 
-To use ChromeReHome in private windows, enable **Allow in Incognito** in its Chrome extension details. Normal and incognito tabs stay separate for duplicate comparison, placement, manual protection, and recent-tab display. Global Pause applies to both.
+To use ChromeReHome in private windows, enable **Allow in Incognito** in its Chrome extension details. Normal and incognito tabs stay separate for duplicate comparison, placement, manual protection, and action history. Global Pause applies to both.
 
 Changing incognito access can reload the extension and clear manual protection. Recheck important tabs afterward. See [Privacy and permissions](../support/privacy.md) for what the extension reads and stores.

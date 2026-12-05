@@ -1,3 +1,5 @@
+import type { ReplacementPlan } from '../planning/replacement';
+import type { ReplacementResult } from '../execution/replacement';
 import { planPresentation } from '../planning/presentation';
 import type { createDiagnostics } from '../diagnostics/diagnostics';
 import { createReplacementExecutor, type ReplacementPort } from '../execution/replacement';
@@ -10,10 +12,11 @@ import { compileGroupingRules } from '../rules/grouping';
 import type { ConsumeContext } from './coordinator';
 import type { createNavigationTracker, Navigation } from './navigation';
 
-export function createPlacementConsumer({ tracker, port, journal, diagnostics }: {
+export function createPlacementConsumer({ tracker, port, journal, diagnostics, record }: {
   tracker: ReturnType<typeof createNavigationTracker>;
   port: ReplacementPort;
   journal: ReturnType<typeof createReplacementJournal>;
+  record?(plan: ReplacementPlan, result: ReplacementResult): Promise<void>;
   diagnostics: ReturnType<typeof createDiagnostics>;
 }): (event: Navigation, context: ConsumeContext) => Promise<void> {
   const executor = createReplacementExecutor({ port, journal });
@@ -71,6 +74,7 @@ export function createPlacementConsumer({ tracker, port, journal, diagnostics }:
           isCurrent: () => context.isCurrent() && tracker.isCurrent(event) && lease.isCurrent() && !journal.isBlocked(),
           expectRemoval: id => lease.expectRemoval(id)
         });
+        await record?.(plan, result);
         if (result.kind === 'stopped') diagnostics.record({ code: 'operation-failed' });
       } finally {
         lease.dispose();

@@ -39,7 +39,7 @@ Choose **Add policy** and enter a site, URL or wildcard pattern in **Applies to*
 | `https://example.com/guide#intro` | This exact URL, including its query and fragment. |
 | `https://example.com/articles/*` | Paths under `/articles/`, using the same wildcard syntax as grouping. |
 
-**Allow duplicates** excludes matching tabs from duplicate comparison, placement based on a duplicate, and closure. Grouping rules still apply independently. **De-duplicate** compares URLs using the options you choose. An enabled allow policy takes priority over all comparison policies. Otherwise, the first enabled matching comparison policy wins. Move policies up or down to set that order. Comparison options appear for **De-duplicate** when a policy can cover different URLs. Both URLs must select that policy for its options to apply.
+**Allow duplicates** excludes matching tabs from duplicate comparison, placement based on a duplicate, and closure. Grouping rules still apply independently. **De-duplicate** compares URLs using the options you choose. An enabled allow policy takes priority over all comparison policies. Otherwise, the first enabled matching comparison policy wins. Move policies up or down to set that order. Comparison options appear for **De-duplicate** when a policy can cover different URLs. Both URLs must select that policy for its options to apply. A pattern such as `example.com/*` covers both `/support` and `/careers`. Those paths still identify separate pages. A star immediately after the hostname, as in `example.com*`, matches hostname characters and leaves the path at the homepage.
 
 | Comparison option | Effect |
 | --- | --- |

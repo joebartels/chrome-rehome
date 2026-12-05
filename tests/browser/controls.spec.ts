@@ -268,9 +268,15 @@ test('actual action popup uses the actual selected web tab and owned-profile inc
   await reconnected.evaluate(id=>chrome.action.openPopup({windowId:id}),privateWindow!.id!);
   const privateAction=await attachActionPopup(context,`chrome-extension://${extensionId}/popup/index.html`);
   await expect.poll(privateAction.heading).toBe('Active'); await expect.poll(privateAction.enabled).toBe(true); await expect.poll(privateAction.checked).toBe(false);
-  const recentIds = 'Array.from(document.querySelectorAll("[data-recent-tab-id]"), button => Number(button.dataset.recentTabId))';
-  await expect.poll(() => privateAction.evaluate<number[]>(recentIds)).toContain(privateTab.id!);
-  expect(await privateAction.evaluate<number[]>(recentIds)).not.toContain(tabId);
+  const recentLabels = 'Array.from(document.querySelectorAll(".recent-title"), el => el.textContent)';
+  await reconnected.evaluate(() => {
+    const action = { kind: 'closed', time: Date.now(), state: 'available', windowId: 1, site: 'example.test', url: 'https://example.test/' };
+    return chrome.storage.session.set({
+      chromeReHomeActions: [{...action, id: 'normal', title: 'Normal action'}],
+      chromeReHomePrivateActions: [{...action, id: 'private', title: 'Private action'}]
+    });
+  });
+  await expect.poll(() => privateAction.evaluate<string[]>(recentLabels)).toEqual(['Private action']);
   await privateAction.click('#allow-duplicates'); await expect.poll(privateAction.checked).toBe(true); await expect.poll(privateAction.heading).toBe('Active');
   const protectedTabs=await reconnected.evaluate(async()=> ((await chrome.storage.session.get('chromeReHomeProtections')).chromeReHomeProtections as ProtectionValue).tabs);
   expect(protectedTabs).toContainEqual({tabId,incognito:false,only:'allowDuplicates'}); expect(protectedTabs).toContainEqual({tabId:privateTab.id!,incognito:true,only:'allowDuplicates'});
@@ -284,8 +290,7 @@ test('actual action popup uses the actual selected web tab and owned-profile inc
   }, tabId);
   const normalWithPrivateOpen = await attachActionPopup(context, `chrome-extension://${extensionId}/popup/index.html`);
   try {
-    await expect.poll(() => normalWithPrivateOpen.evaluate<number[]>(recentIds)).toContain(tabId);
-    expect(await normalWithPrivateOpen.evaluate<number[]>(recentIds)).not.toContain(privateTab.id!);
+    await expect.poll(() => normalWithPrivateOpen.evaluate<string[]>(recentLabels)).toEqual(['Normal action']);
   } finally { await normalWithPrivateOpen.close(); }
   await info.attach('native-popup-contexts',{body:JSON.stringify({version:context.browser()!.version(),allowedIncognito:true,normalTabId:tabId,privateTabId:privateTab.id,protectedTabs}),contentType:'application/json'});
 },true));
@@ -315,3 +320,27 @@ test('open popup reconnects after real worker restart, preserves session protect
     await screenshot(popup,info,'quarantined-journal');
   } finally {await cdp.detach();}
 }));
+
+test('Undo move restores the group from the actual toolbar popup', {tag:'@headed'}, async () => fixture(async f => {
+  const {context,options,popup,target,tabId,extensionId} = f;
+  await options.evaluate(() => chrome.storage.local.set({chromeReHomeConfig: {
+    schemaVersion:5, enabled:true, groupingEnabled:true, deduplicationEnabled:false, duplicateRules:[],
+    groupingRules:[{id:'trial',enabled:true,pattern:'https://controls.test/target',group:'Trial'}],
+  }}));
+  await expect(popup.locator('#status-heading')).toHaveText('Active');
+  await popup.close();
+  await target.getByRole('link').click();
+  const groupId = () => options.evaluate(async id => (await chrome.tabs.get(id)).groupId, tabId);
+  await expect.poll(groupId).toBeGreaterThanOrEqual(0);
+  await options.evaluate(async id => chrome.action.openPopup({windowId:(await chrome.tabs.get(id)).windowId}),tabId);
+  const action = await attachActionPopup(context,`chrome-extension://${extensionId}/popup/index.html`);
+  const selector = '#recent-list button[data-action-id]';
+  await expect.poll(() => action.evaluate('document.querySelector("#recent-list button")?.textContent')).toBe('Undo move');
+  await action.click(selector);
+  await expect.poll(groupId).toBe(-1);
+  await expect.poll(() => options.evaluate(async () => {
+    const {chromeReHomeActions} = await chrome.storage.session.get('chromeReHomeActions');
+    return (chromeReHomeActions as {state:string}[])[0]?.state;
+  })).toBe('done');
+  await action.close();
+},true));

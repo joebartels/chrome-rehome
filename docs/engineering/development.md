@@ -18,7 +18,7 @@ The build replaces `dist/`, so do not keep manual edits there. It stores depende
 
 To load it, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select `dist/`. Use a disposable browser profile for mutation trials. Rebuild and reload the extension after edits; an already loaded extension does not automatically use new bundle contents. Confirm the version shown by Chrome matches the built manifest.
 
-Open **Details → Extension options** to edit or preview rules. Pin the toolbar action to use Pause, Resume, protection and recent tabs. Fresh configuration is paused. Rule preview evaluates in page memory without navigating or changing tabs, so it is a useful first check before enabling automatic work.
+Open **Details → Extension options** to edit or preview rules. Pin the toolbar action to use Pause, Resume, protection and recent actions. Fresh configuration is paused. Rule preview evaluates in page memory without navigating or changing tabs, so it is a useful first check before enabling automatic work.
 
 ## Choose the owning layer
 

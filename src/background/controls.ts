@@ -152,7 +152,7 @@ export function createControlService({ config, protections, targets, nativeTarge
   function toggleNativeTabProtected(target: TargetHint): Promise<ControlReply> {
     return changeNativeProtection(target, 'toggle');
   }
-  function changeNativeProtection(target: TargetHint, protectedValue: boolean | 'toggle'): Promise<ControlReply> {
+  function changeNativeProtection(target: TargetHint, protectedValue: boolean | 'toggle', feature?: ExceptionFeature): Promise<ControlReply> {
     if (!isTargetHint(target)) return Promise.resolve(reply('invalid'));
     if (disposed || !nativeTargets) return Promise.resolve(reply('unavailable'));
     const hint = Object.freeze({ ...target });
@@ -170,7 +170,7 @@ export function createControlService({ config, protections, targets, nativeTarge
           // Owned initial reads/pruning do not advance generation. Everything else
           // keeps its original authority; readiness never freshens an abandoned click.
           if (disposed || generation !== accepted.generation || !observation.isCurrent()) return 'conflict';
-          return setProtected({ target: hint, protected: protectedValue }, revision, capability, observation);
+          return setProtected({ target: hint, protected: protectedValue, ...(feature ? {feature} : {}) }, revision, capability, observation);
         });
       } catch { failProtection(hint); }
       finally {
@@ -341,7 +341,7 @@ export function createControlService({ config, protections, targets, nativeTarge
     });
   }
   return {
-    initialize, getStatus, handle, setNativeTabProtected, toggleNativeTabProtected, getProtectedTabs, capture, isCurrent, invalidate,
+    initialize, getStatus, handle, allowReopenedDuplicate: (hint: TargetHint) => changeNativeProtection(hint, true, 'allowDuplicates'), setNativeTabProtected, toggleNativeTabProtected, getProtectedTabs, capture, isCurrent, invalidate,
     get generation(): number { return generation; },
     // The navigation tracker owns removal leases; unprotected removals do not revoke controls.
     forget,

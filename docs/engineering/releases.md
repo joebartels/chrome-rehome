@@ -27,7 +27,7 @@ The [release harness](../../tests/release/qualify.mjs) accepts a Chrome executab
 
 The harness uses explicit configuration fixtures for the upgrade and legacy migration checks. Review their expected stored settings when the schema or migration policy changes.
 
-An upgrade trial must exercise both stored settings and activation behavior. Reinstalling into an empty profile does not demonstrate preservation of existing configuration. Reload also clears session protection and recent-tab history, so prepare those user-visible expectations explicitly. Do not erase an unresolved journal to make qualification proceed.
+An upgrade trial must exercise both stored settings and activation behavior. Reinstalling into an empty profile does not demonstrate preservation of existing configuration. Reload also clears session protection and action history, so prepare those user-visible expectations explicitly. Do not erase an unresolved journal to make qualification proceed.
 
 ## Record a useful handoff
 

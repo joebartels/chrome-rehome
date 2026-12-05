@@ -31,6 +31,7 @@ export function describePatternTarget(input: string): TargetDescription {
     const origin = protocol + '//' + authority;
     const scheme = patterns.length === 2 ? 'HTTP and HTTPS' : pattern.protocol.toUpperCase();
     const path = pattern.pathname;
+    if (path === '/' && authority?.includes('*')) return { summary: 'Homepages on hosts matching ' + authority };
     if (path === '/') return { summary: 'Homepage with any query or fragment', wholeSite: origin + '/*' };
     if (path === '/*') return { summary: 'All ' + scheme + ' pages on ' + authority };
     if (!path.includes('*')) return { summary: 'This path with any query or fragment' };

@@ -50,11 +50,11 @@ summary { font-weight: 600; }
 footer { padding-bottom: 0; }
 footer button, #pause { color: var(--accent); }
 #refresh { font-size: 1.25rem; line-height: 1; }
-.recent-list { display: grid; gap: .2rem; list-style: none; padding: .25rem 0; margin: .2rem 0 0; max-height: 10rem; overflow-y: auto; }
+.recent-list { display: grid; list-style: none; padding: 0; margin: .25rem 0 0; max-height: 15rem; overflow: auto; }
 .recent-list:empty { display: none; }
-.recent-list li { min-width: 0; }
-.recent-list button { width: 100%; text-align: start; }
-.recent-list button:focus-visible { outline-offset: -2px; }
-.recent-title, .recent-details { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-title { font-weight: 600; }
-.recent-details { color: var(--muted); font-size: .85rem; }
+.recent-list li { display: grid; grid-template-columns: 1.1rem minmax(0,1fr) auto; gap: .15rem .45rem; padding: .55rem .2rem; }
+.recent-list li + li { border-top: 1px solid var(--line); }
+.recent-list time, .recent-details { color: var(--muted); font-size: .82rem; }
+.recent-list svg { width: 1rem; margin-top: .16rem; fill: none; stroke: var(--muted); stroke-width: 1.7; }
+.recent-title, .recent-details { grid-column: 2 / -1; overflow-wrap: anywhere; }
+.recent-list button { grid-column: 2 / -1; justify-self: start; margin-top: .2rem; border: 1px solid var(--line); color: var(--accent); }

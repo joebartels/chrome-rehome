@@ -1,8 +1,7 @@
-import { createRecentTabsBrowser } from '../browser/recent-tabs';
 import { createControlClient } from '../controls/client';
 import { isStatusHint } from '../controls/status-hint';
 import { createPopupController } from './controller';
-import { mountRecentTabs } from './recent-tabs';
+import { mountRecentActions } from './recent-actions';
 import { mountPopup } from './view';
 
 const controller = createPopupController({
@@ -41,8 +40,8 @@ const popup = mountPopup({
   tabTitle: element('tab-title'), heading: element('status-heading'), description: element('status-description'), message: element('message'), targetMessage: element('target-message'),
   pause: element('pause'), processing: element('processing'), groupingEnabled: element('groupingEnabled'), deduplicationEnabled: element('deduplicationEnabled'), skipGrouping: element('skip-grouping'), allowDuplicates: element('allow-duplicates'), refresh: element('refresh'), settings: element('settings'),
 }, controller);
-const recentTabs = mountRecentTabs({
-  heading: element('recent-heading'), list: element('recent-list'), status: element('recent-status'), retry: element('recent-retry'),
-}, createRecentTabsBrowser(chrome), () => window.close());
-window.addEventListener('pagehide', () => { popup.dispose(); recentTabs.dispose(); }, { once: true });
+const actions = mountRecentActions(chrome, {
+  list: element('recent-list'), status: element('recent-status'), retry: element('recent-retry'),
+});
+window.addEventListener('pagehide', () => { popup.dispose(); actions.dispose(); }, { once: true });
 void controller.refresh();

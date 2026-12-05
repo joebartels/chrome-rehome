@@ -37,7 +37,7 @@
             <label class="switch"><input type="checkbox" role="switch" id="deduplicationEnabled" aria-labelledby="duplicate-heading"><span aria-hidden="true"></span></label>
             <button id="add-duplicateRules" class="add"><span aria-hidden="true">+</span> Add policy</button>
           </header>
-          <p class="hint">The "Allow duplicates" setting takes priority. Otherwise the first matching policy sets how URLs are compared.</p>
+          <p class="hint">The "Allow duplicates" setting takes priority. Otherwise the first matching policy compares URLs. Even with a whole-site pattern, /support and /careers are separate pages.</p>
           <div class="rule-table" id="duplicateRules">
             <div class="table-head" aria-hidden="true"><span>Applies to</span><span>Action</span></div>
             <div class="exceptions"></div><div class="rules"></div>

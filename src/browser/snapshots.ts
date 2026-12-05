@@ -9,6 +9,7 @@ export type TabSnapshot = Readonly<{
   active: boolean;
   audible: boolean;
   incognito: boolean;
+  title?: string;
   url?: string;
   pendingUrl?: string | undefined;
 }>;
@@ -50,6 +51,7 @@ export function createSnapshotReader(api: Pick<typeof chrome, 'tabs' | 'tabGroup
             active: tab.active,
             audible: tab.audible ?? false,
             incognito: tab.incognito,
+            ...(tab.title ? { title: tab.title } : {}),
             ...(tab.url === undefined ? {} : { url: tab.url }),
             ...('pendingUrl' in tab ? { pendingUrl: tab.pendingUrl } : {}),
           })),

@@ -32,3 +32,9 @@ Turn **Auto-grouping tabs** off and leave the rule in place. Close the Trial tab
 - Try an invalid pattern. The field should show an error, and the last saved rule should still appear in the other page. Correct the pattern and press Enter to save.
 
 Run the same-row conflict scenarios with `npm test -- tests/unit/options-controller.test.ts --reporter=verbose`. For the cross-window regression against a real Chromium instance, run `npm run test:browser -- --project=portable open-tab-exceptions.spec.ts` after building the extension.
+
+## 5. Recover a processed tab
+
+1. In a disposable normal window, create a grouping rule for `example.com/*` named **Trial**. Turn on Processing and auto-grouping. Open **Foreground test** on the [test links page](cross-window-links.html). In **Recent actions**, check that the move shows **Ungrouped → Trial**. Choose **Undo move** and verify the tab leaves Trial.
+2. Repeat the move on a fresh test tab. Manually move that tab to a different group. Its entry should now show **Undo unavailable**. Opening or selecting an unrelated tab should add no entry.
+3. Turn on de-duplication. Without an allow policy for the test URL, open **Foreground test** twice. Select **Reopen tab** on the **Closed duplicate** entry. Both copies should remain open. On the reopened copy, **Allow duplicates** should be checked. Reopen the popup and confirm that the same entry reads **Reopened**.

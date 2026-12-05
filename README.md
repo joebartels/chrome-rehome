@@ -2,7 +2,7 @@
 
 Keep related Chrome tabs together and find your way back to the ones you use.
 
-ChromeReHome groups tabs using rules you choose. When you open a duplicate page, it can move the new tab to the older tab’s place and close the older copy. It keeps your existing window and group arrangement, and the new tab keeps its own browsing history. The toolbar popup also lets you switch between recent tabs across windows.
+ChromeReHome groups tabs using rules you choose. When you open a duplicate page, it can move the new tab to the older tab’s place and close the older copy. It keeps your existing window and group arrangement, and the new tab keeps its own browsing history. The toolbar popup also lets you review recent actions, reopen a closed duplicate, or undo a tab move.
 
 **Automatic processing starts paused.** Try it in a disposable Chrome profile first. ChromeReHome cannot detect unsaved edits: protect tabs you want to keep. Protection lasts for the session and clears when the extension or browser restarts. Tab changes are not an all-or-nothing operation; some changes may finish before an error stops the rest.
 

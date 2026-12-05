@@ -9,6 +9,7 @@ import { createDiagnostics } from '../../src/diagnostics/diagnostics';
 import type { PlacementSnapshot } from '../../src/planning/replacement';
 import type { ReplacementPort } from '../../src/execution/replacement';
 import { createReplacementJournal } from '../../src/execution/journal';
+import { collectActions, type RecentAction } from '../../src/browser/action-history';
 export const linkInput = (tabId = 1, timeStamp = 1, url = 'https://example.com/'): NavigationInput => ({
   tabId, timeStamp, frameId: 0, url, documentId: 'doc' + tabId,
   documentLifecycle: 'active', transitionType: 'link', transitionQualifiers: [], kind: 'committed'
@@ -87,11 +88,12 @@ export function placementConsumerFixture(raw: unknown, matchingFrames = false, r
   const protection = protectionFixture({ version: 1, tabs: protectedIds.map(tabId => ({ tabId, incognito: false })) });
   protection.setLive(async () => tabs.map(tab => ({ tabId: tab.id, incognito: tab.incognito })));
   const controls = createControlService({ config, ...protection, workerId: 'worker', runtime: () => 'ready' });
+  const actions: RecentAction[] = [];
   const coordinator = createCoordinator({ tracker, config, controls, queue, diagnostics,
     ...(recovery ? { recovery } : {}),
-    consume: createPlacementConsumer({ tracker, port, journal, diagnostics })
+    consume: createPlacementConsumer({ tracker, port, journal, diagnostics, async record(plan, result) { actions.unshift(...collectActions(plan, result)); } })
   });
-  return { controls, protection, coordinator, tracker, config, queue, port, frames, mutations, removed, diagnostics,
+  return { actions, controls, protection, coordinator, tracker, config, queue, port, frames, mutations, removed, diagnostics,
     reload: (next: () => Promise<unknown>) => { read = next; changed(); }
   };
 }

@@ -349,8 +349,8 @@ for (const destination of ['rule','manual','ungrouped'] as const) {
         const after=await attention();
         if (destination === 'rule' && !background) {
           await expect.poll(() => options.evaluate(async () =>
-            ((await chrome.storage.session.get('chromeReHomeRecentTabs')).chromeReHomeRecentTabs as
-              { normal: number[] } | undefined)?.normal[0],
+            ((await chrome.storage.session.get('chromeReHomeActions')).chromeReHomeActions as
+              { kind: string; tabId?: number }[] | undefined)?.find(action => action.kind === 'moved')?.tabId,
           )).toBe(incomingId);
         }
         if(background){expect(after.tabs.find(t=>t.id===sourceId)?.active).toBe(true);expect(after.tabs.filter(t=>t.active).map(t=>t.id).sort()).toEqual(before.tabs.filter(t=>t.active).map(t=>t.id).sort());}
