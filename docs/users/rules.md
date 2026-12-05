@@ -1,49 +1,58 @@
 # Rules and preview
 
-Open the toolbar popup and choose **Open settings**. Changes stay in a draft until you choose **Save settings**. Saving applies all rules together and preserves the current Pause/Resume setting.
+Choose **Open settings** in the toolbar popup. **Auto-grouping tabs** and **Tab de-duplication** each have their own switch. Both sections can be edited while processing is paused. Turning on **Processing** in the popup applies the saved choices to future eligible navigations.
 
-Use **Reload saved settings** to discard the draft and read saved rules again. Closing or reloading the page loses unsaved edits and preview text. A failed save keeps the draft so you can retry.
+In either **Applies to** field and in **Test a URL**, you can omit `https://`. For example, `example.com/docs` saves as `https://example.com/docs`. An explicit `http://` targets HTTP. Use `*://` in a pattern to cover both HTTP and HTTPS.
+
+## Editing and autosave
+
+Switches, menu selections and row actions save immediately. For text fields, press Enter or leave the field to commit a valid row. In the multiline parameter list, Enter starts another line and leaving the field commits the list. The editor confirms successful edits with **Saved**.
+
+An incomplete new rule stays local to its settings page. When an existing rule is invalid, the last successfully saved version still applies. Correct the marked fields and commit the row. If a write fails, keep the page open and use **Retry**. If another editor changed the same rule, review the conflict and use **Use saved value** to adopt the stored row. Edits on independent rows can save separately.
+
+The trash button removes the rule, policy or session exception represented by its row. The browser tab stays open. **Undo** briefly restores the removed entry. See the [manual checkpoints](../testing/settings-checkpoints.md) for examples.
 
 ## Grouping rules
 
-Each rule has a pattern, group name, and enabled checkbox. The first enabled matching rule wins, so place specific rules above broad ones with **Move up** and **Move down**.
+Choose **Add rule**, enter a URL pattern in **Applies to**, and enter a group name. The description under the field shows which pages will join that group. For a homepage, **Use entire site** expands the rule to all paths on the same scheme, hostname and port. The first enabled matching rule wins. Use the arrows to put a specific rule above a broader one.
 
 | Pattern | Matches |
 | --- | --- |
-| `https://example.com/projects/*` | Paths under `/projects/`, including nested paths. It does not match the slashless `/projects`. |
+| `https://example.com/projects/*` | Paths under `/projects/`, including nested paths. |
 | `https://example.com/*` | All paths on that HTTPS host. |
 | `*://example.com/*` | HTTP and HTTPS on that host. |
-| `https://*.example.com/*` | Subdomains, such as `docs.example.com`; it does not implicitly include `example.com`. |
+| `https://*.example.com/*` | Subdomains such as `docs.example.com`. Add a separate rule for the bare hostname. |
 
-Only `*` is a wildcard. Other pattern syntax is literal, so `:id` does not stand for a path parameter. Path case matters. An explicit nondefault port matches that port; omitting the port uses the scheme's default.
+Only `*` acts as a wildcard. Path case matters. An explicit nondefault port matches that port. Omitting the port uses the scheme's default. Query strings and fragments are ignored for grouping and cannot appear in a grouping pattern.
 
-Query strings and fragments do not affect grouping. Leave `?` and `#` out of patterns; test a full URL such as `https://example.com/projects/guide?view=all#intro` in preview instead.
-
-Grouping rules apply when no eligible duplicate is already open. A duplicate's existing location takes priority, even when preview shows another group. Disabling a grouping rule stops that rule from assigning groups on future navigation; it does not undo existing organization or disable duplicate replacement.
+When de-duplication finds an eligible existing copy, the incoming tab inherits its location. This also applies when the grouping switch is off. When there is no eligible duplicate, an enabled grouping rule can place the tab in a matching group.
 
 ## Duplicate policies
 
-Without a custom policy, URL differences such as query values, fragments, and trailing slashes remain significant. Normal URL normalization still applies, including host case and default ports.
+Choose **Add policy** and enter a site, URL or wildcard pattern in **Applies to**. The description under the field shows which pages the policy covers.
 
-Choose **Add duplicate rule** to relax comparison for one exact origin, such as `https://example.com`. An origin has a scheme, hostname, and optional port, with no path, query, fragment, or wildcard. HTTP, HTTPS, subdomains, and nondefault ports are separate origins. Each origin can have one policy; rule order does not set precedence.
-
-| Setting | Effect |
+| Applies to | Pages covered |
 | --- | --- |
-| **ignored query names** | Ignores every occurrence of each listed query name. Enter one exact decoded name per line; names are case-sensitive. |
-| **ignore fragment** | Treats URLs differing only after `#` as equivalent. |
-| **ignore trailing slash** | Ignores trailing path slashes, leaving the root `/` intact. |
-| **sort query parameters** | Ignores differences in query-name order while preserving the order of repeated values for the same name. |
+| `example.com` | The HTTPS homepage. Add `/*` for all paths. |
+| `https://example.com` | The HTTPS homepage only. Choose **Use entire site** to expand it to `https://example.com/*`. |
+| `https://example.com/*` | Every path on that HTTPS host and port. |
+| `https://example.com/guide#intro` | This exact URL, including its query and fragment. |
+| `https://example.com/articles/*` | Paths under `/articles/`, using the same wildcard syntax as grouping. |
 
-For example, compare `https://example.com/guide?utm_source=one#intro` with `https://example.com/guide?utm_source=two#details`. They are distinct by default. A policy for `https://example.com` with ignored query name `utm_source` and **ignore fragment** enabled makes them equivalent.
+**Allow duplicates** excludes matching tabs from duplicate comparison, placement based on a duplicate, and closure. Grouping rules still apply independently. **De-duplicate** compares URLs using the options you choose. An enabled allow policy takes priority over all comparison policies. Otherwise, the first enabled matching comparison policy wins. Move policies up or down to set that order. Comparison options appear for **De-duplicate** when a policy can cover different URLs. Both URLs must select that policy for its options to apply.
 
-Only ignore a URL component when it does not identify content you want to keep separate. A fragment can identify a different page in some web apps. Policies change comparison; they do not rewrite the URL a tab visits.
+| Comparison option | Effect |
+| --- | --- |
+| Ignore fragment (#) | Treats URLs that differ only after `#` as equivalent. |
+| Ignore trailing slash | Ignores trailing path slashes while retaining the root `/`. |
+| Ignore all query parameters | Treats `/search?a=1`, `/search?b=2`, and `/search` as the same page. Turn it off to use the saved list of names and query order setting again. |
+| Ignore query parameter order | Ignores differences in query-name order. Repeated values with the same name retain their order. |
+| Ignored query parameters | Ignores all occurrences of each listed name. Enter one exact decoded name per line. Names are case-sensitive. |
 
-Disabling a duplicate policy restores conservative comparison for that origin. It does not turn off duplicate detection. Disabled rules remain saved and must still be valid.
+For example, a host policy for `example.com` that ignores `utm_source` and the fragment can treat `https://example.com/guide?utm_source=one#intro` and `https://example.com/guide?utm_source=two#details` as equivalent. These options affect comparison only. The tab still visits its original URL. Without a matching policy, normal URL normalization applies, and query values, trailing slashes and fragments remain significant.
 
-## Preview before saving
+## Test a URL
 
-Enter **URL to preview** to see the matching grouping rule and duplicate policy. Add **Compare with URL** to see whether two URLs count as duplicates. Comparison assumes both are in the same normal browsing context.
+Expand **Test a URL**. Enter a URL to see which rules match. Add a second URL to compare duplicate behavior. The preview uses the displayed rules and feature switches in memory and works while processing is paused. It makes no network request and moves no tabs. A live open-tab exception or the placement of an existing duplicate can affect actual navigation. See [Features and behavior](features.md).
 
-Preview evaluates the current draft, including while processing is paused. It does not fetch those URLs, inspect open tabs, or change settings or tab placement. Fix any invalid rule rows before previewing. Use the result to check matching, then save and test with a fresh link if you want to observe real placement.
-
-For implementation details and edge cases, see the [grouping matcher](../../src/rules/grouping.ts), [duplicate matcher](../../src/rules/duplicates.ts), and their [shared test cases](../../tests/fixtures/duplicate-cases.ts).
+The [grouping matcher](../../src/rules/grouping.ts) and [duplicate matcher](../../src/rules/duplicates.ts) define the exact matching behavior.

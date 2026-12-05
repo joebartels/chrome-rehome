@@ -4,12 +4,12 @@ import { createPopupView } from '../../src/popup/view';
 import type { ControlReply, ControlStatus, TargetHint } from '../../src/controls/protocol';
 const hint = { tabId: 1, windowId: 2, incognito: false };
 const target = { receipt: { ...hint, documentId: 'doc' }, protected: false, audible: true, pinned: true };
-const status = (phase: ControlStatus['phase'] = 'paused', revision = 1): ControlStatus => ({ version: { workerId: 'worker', revision }, phase, savedEnabled: phase === 'active' });
+const status = (phase: ControlStatus['phase'] = 'paused', revision = 1): ControlStatus => ({ version: { workerId: 'worker', revision }, phase, features: {groupingEnabled:true,deduplicationEnabled:true}, savedEnabled: phase === 'active' });
 const reply = (value: ControlStatus): ControlReply => ({ kind: 'ok', status: value });
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (cause: unknown) => void; const promise = new Promise<T>((a,b) => { resolve=a; reject=b; }); return { promise, resolve, reject }; }
 function setup() {
   let value = status(); let selected: TargetHint | undefined = hint; let notify = () => {};
-  const client = { getStatus: vi.fn(async (h?: TargetHint) => reply({ ...value, ...(h ? { target } : {}) })),
+  const client = { editSettings: vi.fn(async () => reply(value)), getStatus: vi.fn(async (h?: TargetHint) => reply({ ...value, ...(h ? { target } : {}) })),
     setEnabled: vi.fn(async (_: unknown, enabled: boolean) => { value = { ...status(enabled ? 'active' : 'paused', value.version.revision + 1), savedEnabled: enabled }; return reply(value); }),
     setTabProtected: vi.fn(async () => reply(value)) };
   const openSettings = vi.fn(async () => {}); const detach = vi.fn();
@@ -23,8 +23,8 @@ test('global status renders while the selected document remains unresolved', asy
   expect(s.controller.getState().target).toEqual(target); s.controller.dispose();
 });
 test('paused known readiness permits manual protection without enabling the master; global mutation fetches fresh target', async () => {
-  const s=setup(); await s.controller.refresh(); await s.controller.protect(true);
-  expect(s.client.setTabProtected).toHaveBeenCalledWith(status().version, target.receipt, true); expect(s.client.setEnabled).not.toHaveBeenCalled();
+  const s=setup(); await s.controller.refresh(); await s.controller.protect(true, 'skipGrouping');
+  expect(s.client.setTabProtected).toHaveBeenCalledWith(status().version, target.receipt, true, 'skipGrouping'); expect(s.client.setEnabled).not.toHaveBeenCalled();
   await s.controller.setEnabled(true); expect(s.client.setEnabled).toHaveBeenCalledWith(status().version,true);
   expect(s.controller.getState().status?.phase).toBe('active'); expect(s.client.getStatus).toHaveBeenLastCalledWith(hint); s.controller.dispose();
 });
@@ -34,7 +34,7 @@ test.each([null,false,true])('known worker keeps explicit Pause available when u
 });
 test('blocked recovery offers no Resume/protection and cannot claim active from saved enabled', async () => {
   const s=setup(); s.state({ ...status('blocked'), savedEnabled:true }); await s.controller.refresh();
-  await s.controller.setEnabled(true); await s.controller.protect(true); expect(s.client.setEnabled).not.toHaveBeenCalled(); expect(s.client.setTabProtected).not.toHaveBeenCalled(); s.controller.dispose();
+  await s.controller.setEnabled(true); await s.controller.protect(true, 'skipGrouping'); expect(s.client.setEnabled).not.toHaveBeenCalled(); expect(s.client.setTabProtected).not.toHaveBeenCalled(); s.controller.dispose();
 });
 test('changed selection rejects displayed receipt before sending and refreshes without replay', async () => {
   const s=setup(); await s.controller.refresh(); s.select({ ...hint,tabId:3 }); await s.controller.protect(false);
@@ -82,8 +82,8 @@ test('first connection failure stays unavailable without a worker version and a 
   await s.controller.refresh();
   expect(s.controller.getState()).toMatchObject({ connection: 'unavailable', targetChecking: false, busy: false });
   expect(s.controller.getState().status).toBeUndefined(); expect(s.controller.getState().target).toBeUndefined();
-  expect(createPopupView(s.controller.getState())).toMatchObject({ pauseDisabled: true, resumeDisabled: true, protectionDisabled: true });
-  await s.controller.setEnabled(false); await s.controller.setEnabled(true); await s.controller.protect(true);
+  expect(createPopupView(s.controller.getState())).toMatchObject({ pauseDisabled: true, processingDisabled: true, protectionDisabled: true });
+  await s.controller.setEnabled(false); await s.controller.setEnabled(true); await s.controller.protect(true, 'skipGrouping');
   expect(s.client.setEnabled).not.toHaveBeenCalled(); expect(s.client.setTabProtected).not.toHaveBeenCalled();
   expect(s.client.getStatus).toHaveBeenCalledTimes(1);
   s.state(status('active', 2)); s.select(hint); const pending = deferred<ControlReply>();
@@ -93,5 +93,19 @@ test('first connection failure stays unavailable without a worker version and a 
   pending.resolve(reply(status('active', 2))); await refresh;
   expect(s.controller.getState()).toMatchObject({ connection: 'connected', status: status('active', 2), target, message: '' });
   expect(createPopupView(s.controller.getState())).toMatchObject({ heading: 'Active', pauseDisabled: false, protectionDisabled: false });
+  s.controller.dispose();
+});
+
+test('feature edits while paused use the displayed value and never resume processing', async () => {
+  const s = setup();
+  s.state({ ...status(), features: { groupingEnabled: false, deduplicationEnabled: true } });
+  await s.controller.refresh();
+  await s.controller.setFeature('deduplicationEnabled', false);
+  expect(s.client.editSettings).toHaveBeenCalledExactlyOnceWith({ kind: 'feature', feature: 'deduplicationEnabled', before: true, after: false });
+  expect(s.client.setEnabled).not.toHaveBeenCalled();
+  s.state(status('blocked'));
+  await s.controller.refresh();
+  await s.controller.setFeature('groupingEnabled', false);
+  expect(s.client.editSettings).toHaveBeenCalledTimes(1);
   s.controller.dispose();
 });

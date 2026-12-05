@@ -3,18 +3,88 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>ChromeReHome</title>
+    <title>ChromeReHome settings</title>
     <link rel="stylesheet" href="./styles.css">
   </head>
   <body>
     <main>
-      <h1>ChromeReHome</h1>
-      <section aria-labelledby="status-heading">
-        <h2 id="status-heading">ChromeReHome installed</h2>
-        <p id="status-message" role="status">Loading saved configuration…</p>
-      </section>
-      <div id="editor" aria-label="Rule editor"></div>
+      <header class="masthead">
+        <h1 id="status-heading">ChromeReHome / Settings</h1>
+        <div class="feedback" aria-live="polite">
+          <span id="editor-message"></span>
+          <button id="retry" hidden>Retry</button>
+          <button id="undo" hidden>Undo</button>
+        </div>
+      </header>
+      <p id="status-message" role="status">Loading settings…</p>
+      <div id="editor" hidden>
+        <section aria-labelledby="grouping-heading">
+          <header class="section-head">
+            <h2 id="grouping-heading">Auto-grouping tabs</h2>
+            <label class="switch"><input type="checkbox" role="switch" id="groupingEnabled" aria-labelledby="grouping-heading"><span aria-hidden="true"></span></label>
+            <button id="add-groupingRules" class="add"><span aria-hidden="true">+</span> Add rule</button>
+          </header>
+          <p class="hint">First enabled match wins. An existing duplicate can still supply its location when grouping rules are off.</p>
+          <div class="rule-table" id="groupingRules">
+            <div class="table-head" aria-hidden="true"><span>Applies to</span><span>Action</span></div>
+            <div class="exceptions"></div><div class="rules"></div>
+            <p class="empty">No grouping rules.</p>
+          </div>
+        </section>
+        <section aria-labelledby="duplicate-heading">
+          <header class="section-head">
+            <h2 id="duplicate-heading">Tab de-duplication</h2>
+            <label class="switch"><input type="checkbox" role="switch" id="deduplicationEnabled" aria-labelledby="duplicate-heading"><span aria-hidden="true"></span></label>
+            <button id="add-duplicateRules" class="add"><span aria-hidden="true">+</span> Add policy</button>
+          </header>
+          <p class="hint">The "Allow duplicates" setting takes priority. Otherwise the first matching policy sets how URLs are compared.</p>
+          <div class="rule-table" id="duplicateRules">
+            <div class="table-head" aria-hidden="true"><span>Applies to</span><span>Action</span></div>
+            <div class="exceptions"></div><div class="rules"></div>
+            <p class="empty">No custom policies. URLs use strict comparison.</p>
+          </div>
+        </section>
+        <details class="preview">
+          <summary>Test a URL</summary>
+          <p class="hint">Test the rules shown here. An open tab can have its own exception.</p>
+          <div class="preview-inputs">
+            <label>URL to preview<input type="text" id="preview-url" spellcheck="false" autocomplete="off"></label>
+            <label>Compare with URL<input type="text" id="preview-compare-url" spellcheck="false" autocomplete="off"></label>
+          </div>
+          <div class="preview-results" aria-live="polite">
+            <p id="preview-grouping"></p><p id="preview-duplicate-left"></p><p id="preview-duplicate-right"></p><p id="preview-comparison"></p><p id="preview-explanation"></p>
+          </div>
+        </details>
+      </div>
     </main>
+    <template id="rule-template">
+      <fieldset class="rule"><legend class="sr-only"></legend>
+        <div class="rule-line">
+          <div class="match">
+            <input type="checkbox" name="enabled">
+            <div class="order"><button type="button" name="up">↑</button><button type="button" name="down">↓</button></div>
+            <input type="text" name="match" spellcheck="false" autocomplete="off" required maxlength="2048">
+            <div class="target-help field-feedback"><small class="target-summary"></small><button type="button" class="whole-site" hidden>Use entire site</button></div>
+          </div>
+          <div class="action">
+            <label class="group-as"><span>Group as</span><input type="text" name="group" required maxlength="80" autocomplete="off"><small class="group-feedback field-feedback"></small></label>
+            <select name="action"><option value="deduplicate">De-duplicate</option><option value="allow">Allow duplicates</option></select>
+            <button type="button" class="expand" aria-expanded="false">Comparison options</button>
+          </div>
+          <button type="button" class="delete"></button>
+        </div>
+        <div class="comparison-options" hidden>
+          <div class="flags">
+            <label><input type="checkbox" name="ignoreFragment">Ignore fragment (#)</label>
+            <label><input type="checkbox" name="ignoreTrailingSlash">Ignore trailing slash</label>
+            <label><input type="checkbox" name="ignoreAllQueryParameters">Ignore all query parameters</label>
+            <label><input type="checkbox" name="sortQueryParameters">Ignore query parameter order</label>
+          </div>
+          <label>Ignored query parameters<textarea rows="2" maxlength="25699" name="ignoredQueryNames" autocomplete="off" spellcheck="false"></textarea><small class="names-feedback field-feedback">One name per line.</small></label>
+        </div>
+        <div class="row-feedback" hidden><p class="error"></p><button type="button" class="discard" hidden>Use saved value</button></div>
+      </fieldset>
+    </template>
     <script type="module" src="./index.js"></script>
   </body>
 </html>

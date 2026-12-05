@@ -11,7 +11,7 @@ type Controls = { getProtectedTabs(): readonly ProtectedIdentity[] | undefined }
 export function registerProtectionIndicator(api: API, controls: Controls, reportFailure: () => void) {
   const tabs = new Map<number, boolean | undefined>();
   const failedReads = new Set<number>();
-  const displayed = new Map<number, boolean>();
+  const displayed = new Map<number, string>();
   const reads = new Set<number>();
   const renders = new Set<number>();
   const failedDisplays = new Set<number>();
@@ -56,14 +56,16 @@ export function registerProtectionIndicator(api: API, controls: Controls, report
           if (!tabs.has(tabId)) continue;
           const incognito = tabs.get(tabId);
           if (disposed) return;
-          const protectedValue = protectedTabs?.some(tab => tab.tabId === tabId && tab.incognito === incognito) ?? false;
-          if (displayed.get(tabId) === protectedValue) continue;
+          const entry = protectedTabs?.find(tab => tab.tabId === tabId && tab.incognito === incognito);
+          const title = !entry ? 'ChromeReHome' : entry.only === 'skipGrouping' ? 'ChromeReHome — skip auto-grouping'
+            : entry.only === 'allowDuplicates' ? 'ChromeReHome — allow duplicates' : 'ChromeReHome — tab protected';
+          if (displayed.get(tabId) === title) continue;
           try {
-            await api.action.setBadgeText({ tabId, text: protectedValue ? '🔒' : '' });
+            await api.action.setBadgeText({ tabId, text: entry ? '🔒' : '' });
             if (disposed) return;
             if (!tabs.has(tabId)) continue;
-            await api.action.setTitle({ tabId, title: protectedValue ? 'ChromeReHome — tab protected' : 'ChromeReHome' });
-            if (tabs.has(tabId) && !renders.has(tabId)) { displayed.set(tabId, protectedValue); failedDisplays.delete(tabId); }
+            await api.action.setTitle({ tabId, title });
+            if (tabs.has(tabId) && !renders.has(tabId)) { displayed.set(tabId, title); failedDisplays.delete(tabId); }
           } catch { if (tabs.has(tabId)) { displayed.delete(tabId); failedDisplays.add(tabId); } reportFailure(); }
         }
       }

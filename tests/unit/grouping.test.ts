@@ -111,3 +111,11 @@ it('keeps disabled rules validated and listed while active order determines matc
 it.each([undefined, 'false', 0])('rejects explicit nonboolean grouping enabled %j', enabled => {
   expect(compileGroupingRules([{ pattern: 'https://example.test/*', group: 'Work', enabled }])).toMatchObject({ kind: 'invalid', ruleIndex: 0 });
 });
+
+it('preserves a stable grouping rule ID and rejects malformed IDs', () => {
+  const rule = { id: 'docs', pattern: 'https://example.test/*', group: 'Reference' };
+  expect(ready([rule]).match('https://example.test/a')?.id).toBe('docs');
+  for (const id of ['', ' docs', 3, undefined]) {
+    expect(compileGroupingRules([{ ...rule, id }])).toMatchObject({ kind: 'invalid', ruleIndex: 0 });
+  }
+});

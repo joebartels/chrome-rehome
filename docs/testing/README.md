@@ -2,6 +2,8 @@
 
 Testing must show both that intended work happens and that stale or ineligible work cannot mutate tabs later. Browser observations, native-call settlement and operating-system focus are different claims; use evidence that reaches the relevant boundary.
 
+For a hands-on check of the running extension, follow the [settings and tab-behavior checkpoints](settings-checkpoints.md).
+
 ## What each layer establishes
 
 | Layer | What it establishes |

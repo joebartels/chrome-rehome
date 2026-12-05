@@ -3,9 +3,11 @@ import { expect, test } from 'vitest';
 import { createControlService } from '../../src/background/controls';
 import { createConfigRepository } from '../../src/config/repository';
 import type { Config } from '../../src/config/schema';
-const initial: Config = { schemaVersion: 4, enabled: true, groupingRules: [], duplicateRules: [] };
+const initial: Config = { schemaVersion: 5, enabled: true, groupingEnabled: true, deduplicationEnabled: true, groupingRules: [], duplicateRules: [] };
 const rules = { groupingRules: [], duplicateRules: [] };
-const changed = { groupingRules: [{ enabled: true, pattern: 'https://example.com/*', group: 'Work' }], duplicateRules: [] };
+const changed = { groupingRules: [{ id: 'work', enabled: true, pattern: 'https://example.com/*', group: 'Work' }], duplicateRules: [] };
+const insertWork = { kind: 'edit-settings', edit: { kind: 'insert', list: 'groupingRules', rule: changed.groupingRules[0], beforeId: null } };
+const keepGrouping = { kind: 'edit-settings', edit: { kind: 'feature', feature: 'groupingEnabled', before: true, after: true } };
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 function harness() {
   let raw: unknown = initial; let notify = () => {}; let runtime: 'checking' | 'ready' | 'blocked' = 'ready';
@@ -43,7 +45,7 @@ test('pause revokes synchronously, status does not await persistence, resume nev
 test('an older rules write finishing cannot reopen admission while pause is pending', async () => {
   const h = harness(); await h.service.initialize(); const first = deferred<void>(); const second = deferred<void>();
   h.setWrite(async value => { await (h.writes.length === 1 ? first : second).promise; h.setRaw(value); });
-  const save = h.service.handle({ kind: 'save-rules', expected: h.service.getStatus().version, baseRules: rules, rules: changed });
+  const save = h.service.handle(insertWork);
   await flush(); expect(h.writes).toHaveLength(1);
   const pause = h.service.handle({ kind: 'set-enabled', expected: h.service.getStatus().version, enabled: false });
   first.resolve(); await save; await flush();
@@ -54,15 +56,15 @@ test('an older rules write finishing cannot reopen admission while pause is pend
 test('rules saved after pause preserve latest enabled; a second stale editor conflicts', async () => {
   const h = harness(); await h.service.initialize();
   await h.service.handle({ kind: 'set-enabled', expected: h.service.getStatus().version, enabled: false });
-  expect((await h.service.handle({ kind: 'save-rules', expected: h.service.getStatus().version, baseRules: rules, rules: changed })).kind).toBe('ok');
+  expect((await h.service.handle(insertWork)).kind).toBe('ok');
   expect(h.raw).toEqual({ ...initial, ...changed, enabled: false });
-  expect((await h.service.handle({ kind: 'save-rules', expected: h.service.getStatus().version, baseRules: rules, rules })).kind).toBe('conflict');
+  expect((await h.service.handle({ ...insertWork, edit: { ...insertWork.edit, rule: { ...changed.groupingRules[0], group: 'Another group' } } })).kind).toBe('conflict');
   expect(h.raw).toEqual({ ...initial, ...changed, enabled: false });
 });
 test('a queued resume cannot override newer pause and runtime invalidation does not cancel valid commands', async () => {
   const h = harness(); await h.service.initialize(); const gate = deferred<void>();
   h.setWrite(async value => { await gate.promise; h.setRaw(value); });
-  const saving = h.service.handle({ kind: 'save-rules', expected: h.service.getStatus().version, baseRules: rules, rules: changed }); await flush();
+  const saving = h.service.handle(insertWork); await flush();
   const resume = h.service.handle({ kind: 'set-enabled', expected: h.service.getStatus().version, enabled: true });
   const pause = h.service.handle({ kind: 'set-enabled', expected: h.service.getStatus().version, enabled: false });
   const version = h.service.getStatus().version; h.service.invalidate(); expect(h.service.getStatus().version).toEqual(version);
@@ -139,7 +141,7 @@ test('resume rejects a newer external publication during its preflight read', as
   h.setRead(async () => h.raw); h.external({ ...initial, ...changed, enabled: false }); await flush(); gate.resolve(initial);
   expect((await resume).kind).toBe('conflict'); expect(h.writes).toHaveLength(1); expect(h.service.getStatus().phase).toBe('paused');
 });
-async function writeWithOverlappingVerification(latest: Config, command: 'resume' | 'save-rules' = 'resume') {
+async function writeWithOverlappingVerification(latest: Config, command: 'resume' | 'edit-settings' = 'resume') {
   const h = harness();
   if (command === 'resume') h.setRaw({ ...initial, enabled: false });
   await h.service.initialize();
@@ -153,7 +155,7 @@ async function writeWithOverlappingVerification(latest: Config, command: 'resume
   const expected = h.service.getStatus().version;
   const operation = h.service.handle(command === 'resume'
     ? { kind: 'set-enabled', expected, enabled: true }
-    : { kind: 'save-rules', expected, baseRules: rules, rules: changed });
+    : insertWork);
   await flush();
   const written = command === 'resume' ? initial : { ...initial, ...changed };
   expect(h.raw).toEqual(written);
@@ -195,7 +197,7 @@ test('resume stops waiting when another storage event supersedes the pending ver
   await flush();
   expect(h.service.getStatus()).toMatchObject({ phase: 'unavailable', savedEnabled: false });
 });
-test.each(['resume', 'save-rules'] as const)('a newer pause can persist while %s verification still has an outstanding read', async command => {
+test.each(['resume', 'edit-settings'] as const)('a newer pause can persist while %s verification still has an outstanding read', async command => {
   const written = command === 'resume' ? initial : { ...initial, ...changed };
   const { h, operation, refreshed } = await writeWithOverlappingVerification(written, command);
   h.setRead(async () => h.raw);
@@ -247,9 +249,9 @@ test('forgetting an unprotected tab does not revoke the independent control auth
 test('a rules save queued after pause cannot cancel that pause or restore activation', async () => {
   const h = harness(); await h.service.initialize(); const gate = deferred<void>();
   h.setWrite(async value => { await gate.promise; h.setRaw(value); });
-  const first = h.service.handle({ kind: 'save-rules', expected: h.service.getStatus().version, baseRules: rules, rules }); await flush();
+  const first = h.service.handle(keepGrouping); await flush();
   const pause = h.service.handle({ kind: 'set-enabled', expected: h.service.getStatus().version, enabled: false });
-  const save = h.service.handle({ kind: 'save-rules', expected: h.service.getStatus().version, baseRules: rules, rules: changed });
+  const save = h.service.handle(insertWork);
   gate.resolve(); await first;
   expect((await pause).kind).toBe('ok'); expect((await save).kind).toBe('ok');
   expect(h.raw).toEqual({ ...initial, ...changed, enabled: false }); expect(h.service.getStatus().phase).toBe('paused');
@@ -277,11 +279,34 @@ test.each([rules, changed])('rules save cannot certify a failed pause; explicit 
   const h = harness(); await h.service.initialize(); h.setWrite(async () => { throw Error('failed pause'); });
   expect((await h.service.handle({ kind: 'set-enabled', expected: h.service.getStatus().version, enabled: false })).kind).toBe('unavailable');
   h.setWrite(async value => { h.setRaw(value); });
-  expect((await h.service.handle({ kind: 'save-rules', expected: h.service.getStatus().version, baseRules: rules, rules: replacement })).kind).toBe('ok');
+  expect((await h.service.handle(replacement === rules ? keepGrouping : insertWork)).kind).toBe('ok');
   expect(h.service.getStatus().phase).toBe('unavailable'); expect(h.service.capture()).toBeUndefined(); expect(h.raw).toMatchObject({ enabled: true });
   expect((await h.service.handle({ kind: 'set-enabled', expected: h.service.getStatus().version, enabled: true })).kind).toBe('unavailable');
   expect((await h.service.handle({ kind: 'set-enabled', expected: h.service.getStatus().version, enabled: false })).kind).toBe('ok');
   expect(h.service.getStatus().phase).toBe('paused');
   expect((await h.service.handle({ kind: 'set-enabled', expected: h.service.getStatus().version, enabled: true })).kind).toBe('ok');
   expect(h.service.getStatus().phase).toBe('active');
+});
+
+test('a verified autosave retry restores readiness after the settings writer fails', async () => {
+  const h = harness(); await h.service.initialize();
+  h.setWrite(async () => { throw Error('storage'); });
+  expect((await h.service.handle(insertWork)).kind).toBe('unavailable');
+  expect(h.service.capture()).toBeUndefined();
+  h.setWrite(async value => { h.setRaw(value); });
+  expect((await h.service.handle(keepGrouping)).status.phase).toBe('unavailable');
+  const retry = await h.service.handle(insertWork);
+  expect(retry).toMatchObject({ kind: 'ok', status: { phase: 'active' } });
+  expect(h.service.capture()?.config.groupingRules).toEqual(changed.groupingRules);
+});
+
+test('the worker is idle with both features off and protections remain available', async () => {
+  const h = harness();
+  h.setRaw({...initial,groupingEnabled:false,deduplicationEnabled:false});
+  await h.service.initialize();
+  expect(h.service.getStatus()).toMatchObject({phase:'idle',savedEnabled:true,features:{groupingEnabled:false,deduplicationEnabled:false}});
+  expect(h.service.capture()).toBeUndefined();
+  expect(h.service.getProtectedTabs()).toEqual([]);
+  const resumeGrouping = {kind:'edit-settings', edit:{kind:'feature',feature:'groupingEnabled',before:false,after:true}};
+  expect((await h.service.handle(resumeGrouping)).status).toMatchObject({ phase:'active', features:{groupingEnabled:true,deduplicationEnabled:false} });
 });

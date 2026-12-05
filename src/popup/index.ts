@@ -13,7 +13,7 @@ const controller = createPopupController({
     const tabs = await chrome.tabs.query({ active: true, windowId: ownWindow.id });
     const tab = tabs.length === 1 ? tabs[0] : undefined;
     if (tab?.id === undefined || tab.windowId !== ownWindow.id) return;
-    return { tabId: tab.id, windowId: ownWindow.id, incognito: tab.incognito };
+    return { tabId: tab.id, windowId: ownWindow.id, incognito: tab.incognito, ...(tab.title ? { title: tab.title } : {}) };
   },
   openSettings: () => chrome.runtime.openOptionsPage(),
   subscribe(refresh) {
@@ -38,8 +38,8 @@ const controller = createPopupController({
 });
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const popup = mountPopup({
-  heading: element('status-heading'), description: element('status-description'), message: element('message'), targetMessage: element('target-message'),
-  pause: element('pause'), resume: element('resume'), protect: element('protect'), refresh: element('refresh'), settings: element('settings'),
+  tabTitle: element('tab-title'), heading: element('status-heading'), description: element('status-description'), message: element('message'), targetMessage: element('target-message'),
+  pause: element('pause'), processing: element('processing'), groupingEnabled: element('groupingEnabled'), deduplicationEnabled: element('deduplicationEnabled'), skipGrouping: element('skip-grouping'), allowDuplicates: element('allow-duplicates'), refresh: element('refresh'), settings: element('settings'),
 }, controller);
 const recentTabs = mountRecentTabs({
   heading: element('recent-heading'), list: element('recent-list'), status: element('recent-status'), retry: element('recent-retry'),

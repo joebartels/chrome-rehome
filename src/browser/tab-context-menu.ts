@@ -1,4 +1,4 @@
-import { isTargetHint, type ControlReply, type ControlStatus, type TargetHint } from '../controls/protocol';
+import { isTargetHint, tabControlsReady, type ControlReply, type ControlStatus, type TargetHint } from '../controls/protocol';
 
 type Controls = {
   getStatus(): ControlStatus;
@@ -32,7 +32,7 @@ export function registerTabContextMenu(api: Pick<typeof chrome, 'contextMenus' |
       while (dirty && !failed) {
         dirty = false;
         const phase = controls.getStatus().phase;
-        const enabled = phase === 'active' || phase === 'paused';
+        const enabled = tabControlsReady(phase);
         for (const action of actions) {
           const properties = { title: action.title, contexts, enabled };
           const updated = await call(done => { api.contextMenus.update(action.id, properties, done); });

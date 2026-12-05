@@ -14,10 +14,22 @@ it('builds three deterministic independent entries and removes stale distributio
     const names = ['LICENSE', 'manifest.json', 'background/index.js', 'options/index.js', 'options/index.html', 'options/styles.css', 'popup/index.js', 'popup/index.html', 'popup/styles.css'];
     const contents = names.map((name) => readFileSync(join(root, 'dist', name), 'utf8'));
     const graph = readFileSync(join(root, '.build/metafile.json'), 'utf8');
+    const css = readFileSync(join(root, 'dist/options/styles.css'), 'utf8');
+    expect(css).not.toMatch(/@(?:apply|tailwind|theme|import)\b/);
+    expect(css).toContain('display:grid');
+    expect(Object.keys(JSON.parse(graph).inputs).some(path => path.includes('node_modules/'))).toBe(false);
+
+    // A utility name in another entry must never pull extra CSS into Settings.
+    const popupPage = join(root, 'src/popup/index.html');
+    const popupSource = readFileSync(popupPage, 'utf8');
+    writeFileSync(popupPage, popupSource.replace('<main>', '<main class="rotate-123">'));
     mkdirSync(join(root, 'dist/stale'), { recursive: true });
     writeFileSync(join(root, 'dist/stale/dev-tool.js'), 'throw new Error("must not ship")');
     writeFileSync(join(root, 'dist/options/index.js.map'), '{}');
     const second = build(); expect(second.stderr).toBe(''); expect(second.status).toBe(0);
+    expect(readFileSync(join(root, 'dist/options/styles.css'), 'utf8')).toBe(css);
+    writeFileSync(popupPage, popupSource);
+    const restored = build(); expect(restored.status).toBe(0);
     expect(names.map((name) => readFileSync(join(root, 'dist', name), 'utf8'))).toEqual(contents);
     expect(readFileSync(join(root, '.build/metafile.json'), 'utf8')).toBe(graph);
     expect(readdirSync(join(root, 'dist')).sort()).toEqual(['LICENSE', 'background', 'manifest.json', 'options', 'popup']);

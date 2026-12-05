@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { createChromeConfigStorage } from '../../src/browser/config-storage';
 import { createConfigRepository } from '../../src/config/repository';
 import validV2 from '../fixtures/config/valid-v2.json';
+import validV5 from '../fixtures/config/valid-v5.json';
 import validV4 from '../fixtures/config/valid-v4.json';
 import validV3 from '../fixtures/config/valid-v3.json';
 import invalidV3 from '../fixtures/config/invalid-v3.json';
 import invalidV2 from '../fixtures/config/invalid-v2.json';
 import future from '../fixtures/config/future-version.json';
 
-const canonicalV2 = { ...validV4, duplicateRules: [] };
+const canonicalV2 = { ...validV5, duplicateRules: [] };
 
 const key = 'chromeReHomeConfig';
 type ChangeListener = Parameters<typeof chrome.storage.onChanged.addListener>[0];
@@ -34,7 +35,7 @@ function chromeStorage() {
 }
 
 describe('Chrome config storage adapter', () => {
-  it.each([{ schemaVersion: 1, enabled: true }, validV2, validV3, validV4, invalidV2, invalidV3, future])('preserves stored input without writes on load %j', async (raw) => {
+  it.each([{ schemaVersion: 1, enabled: true }, validV2, validV3, validV4, validV5, invalidV2, invalidV3, future])('preserves stored input without writes on load %j', async (raw) => {
     const fake = chromeStorage();
     fake.values[key] = structuredClone(raw);
     const repository = createConfigRepository(createChromeConfigStorage(fake.api));
@@ -54,21 +55,21 @@ describe('Chrome config storage adapter', () => {
   it('round trips both version 3 rule lists through the real adapter', async () => {
     const fake = chromeStorage();
     const repository = createConfigRepository(createChromeConfigStorage(fake.api));
-    expect(await repository.save(validV3)).toEqual({kind:'ready',config:validV4});
-    expect(fake.values[key]).toEqual(validV4);
+    expect(await repository.save(validV3)).toEqual({kind:'ready',config:validV5});
+    expect(fake.values[key]).toEqual(validV5);
     expect(fake.set).toHaveBeenCalledTimes(1);
-    expect(await repository.load()).toEqual({kind:'ready',config:validV4});
+    expect(await repository.load()).toEqual({kind:'ready',config:validV5});
     repository.dispose();
   });
   it('uses the dedicated local key and round-trips through the real repository', async () => {
     const fake = chromeStorage();
     const repository = createConfigRepository(createChromeConfigStorage(fake.api));
-    expect(await repository.load()).toEqual({ kind: 'ready', config: { schemaVersion: 4, enabled: false, groupingRules: [], duplicateRules: [] } });
+    expect(await repository.load()).toEqual({ kind: 'ready', config: { schemaVersion: 5, groupingEnabled: true, deduplicationEnabled: true, enabled: false, groupingRules: [], duplicateRules: [] } });
     await repository.save({ schemaVersion: 1, enabled: true });
     expect(fake.get).toHaveBeenCalledWith(key);
-    expect(fake.set).toHaveBeenCalledWith({ [key]: { schemaVersion: 4, enabled: true, groupingRules: [], duplicateRules: [] } });
-    expect(fake.values[key]).toEqual({ schemaVersion: 4, enabled: true, groupingRules: [], duplicateRules: [] });
-    expect(await repository.load()).toEqual({ kind: 'ready', config: { schemaVersion: 4, enabled: true, groupingRules: [], duplicateRules: [] } });
+    expect(fake.set).toHaveBeenCalledWith({ [key]: { schemaVersion: 5, groupingEnabled: true, deduplicationEnabled: true, enabled: true, groupingRules: [], duplicateRules: [] } });
+    expect(fake.values[key]).toEqual({ schemaVersion: 5, groupingEnabled: true, deduplicationEnabled: true, enabled: true, groupingRules: [], duplicateRules: [] });
+    expect(await repository.load()).toEqual({ kind: 'ready', config: { schemaVersion: 5, groupingEnabled: true, deduplicationEnabled: true, enabled: true, groupingRules: [], duplicateRules: [] } });
     repository.dispose();
     expect(fake.listeners.size).toBe(0);
   });
@@ -83,10 +84,10 @@ describe('Chrome config storage adapter', () => {
     expect(fake.get).not.toHaveBeenCalled();
     fake.values[key] = { schemaVersion: 1, enabled: true };
     fake.change({ [key]: { newValue: fake.values[key] } }, 'local');
-    await vi.waitFor(() => expect(listener).toHaveBeenLastCalledWith({ kind: 'ready', config: { schemaVersion: 4, enabled: true, groupingRules: [], duplicateRules: [] } }));
+    await vi.waitFor(() => expect(listener).toHaveBeenLastCalledWith({ kind: 'ready', config: { schemaVersion: 5, groupingEnabled: true, deduplicationEnabled: true, enabled: true, groupingRules: [], duplicateRules: [] } }));
     delete fake.values[key];
     fake.change({ [key]: { oldValue: { schemaVersion: 1, enabled: true } } }, 'local');
-    await vi.waitFor(() => expect(listener).toHaveBeenLastCalledWith({ kind: 'ready', config: { schemaVersion: 4, enabled: false, groupingRules: [], duplicateRules: [] } }));
+    await vi.waitFor(() => expect(listener).toHaveBeenLastCalledWith({ kind: 'ready', config: { schemaVersion: 5, groupingEnabled: true, deduplicationEnabled: true, enabled: false, groupingRules: [], duplicateRules: [] } }));
     expect(listener).toHaveBeenCalledTimes(2);
     repository.dispose();
     fake.change({ [key]: { newValue: {} } }, 'local');

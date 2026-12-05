@@ -8,30 +8,38 @@
   </head>
   <body>
     <main>
-      <h1>ChromeReHome</h1>
-      <section aria-labelledby="recent-heading">
-        <h2 id="recent-heading" tabindex="-1">Recent tabs</h2>
-        <p id="recent-status" role="status">Loading recent tabs…</p>
+      <header class="masthead"><h1><span class="brand-mark" aria-hidden="true"></span>ChromeReHome</h1>
+        <h2 id="status-heading" aria-live="polite" aria-atomic="true">Checking processing status</h2>
+      </header>
+      <section class="globals" aria-label="Global settings">
+        <button id="processing" type="button" role="switch" aria-checked="false" disabled>Processing<span class="track" aria-hidden="true"></span></button>
+        <button id="groupingEnabled" type="button" role="switch" aria-checked="false" disabled>Auto-grouping tabs<span class="track" aria-hidden="true"></span></button>
+        <button id="deduplicationEnabled" type="button" role="switch" aria-checked="false" disabled>Tab de-duplication<span class="track" aria-hidden="true"></span></button>
+        <p id="status-description" class="note" hidden></p>
+        <button id="pause" type="button" hidden disabled>Pause processing</button>
+      </section>
+      <section class="tab-info" aria-labelledby="tab-heading">
+        <h2 id="tab-heading">Protect this tab</h2>
+        <details class="tab-help">
+          <summary aria-label="About tab protection" title="About tab protection">?</summary>
+          <p class="note">Unsaved edits are not automatically detected. Exceptions follow this tab until it closes or is replaced, or Chrome or the extension restarts.</p>
+        </details>
+        <p id="tab-title" hidden></p>
+        <label class="check"><input id="skip-grouping" type="checkbox" disabled>Skip auto-grouping</label>
+        <label class="check"><input id="allow-duplicates" type="checkbox" disabled>Allow duplicates</label>
+        <p id="target-message" class="note" role="status"></p>
+      </section>
+      <section aria-labelledby="recent-heading" class="recents"><details>
+        <summary id="recent-heading">Recent tabs</summary>
+        <p id="recent-status" class="note" role="status">Loading recent tabs…</p>
         <ul id="recent-list" class="recent-list" role="list"></ul>
         <button id="recent-retry" type="button" hidden>Retry recent tabs</button>
-      </section>
-      <section aria-labelledby="status-heading">
-        <h2 id="status-heading" aria-live="polite" aria-atomic="true">Checking processing status</h2>
-        <p id="status-description">Readiness is being checked.</p>
-        <div class="actions">
-          <button id="pause" type="button" disabled>Pause</button>
-          <button id="resume" type="button" disabled>Resume</button>
-        </div>
-        <p class="hint">Pause covers grouping and duplicate closure in normal and accessible incognito windows. Already issued browser actions may finish.</p>
-      </section>
-      <section aria-labelledby="tab-heading">
-        <h2 id="tab-heading">Current tab</h2>
-        <label class="check"><input id="protect" type="checkbox" disabled aria-describedby="target-message protection-help"><span>Protect this tab</span></label>
-        <p id="target-message" role="status">Checking the selected tab…</p>
-        <p id="protection-help" class="hint">Protect deliberate duplicates or unsaved edits manually. Unsaved edits are not automatically detected. Protection follows navigation and reload, including worker suspension. It ends when the tab closes or is replaced, or ChromeReHome or Chrome restarts.</p>
-      </section>
+      </details></section>
       <p id="message" role="status" aria-live="polite"></p>
-      <footer><button id="refresh" type="button">Refresh status</button><button id="settings" type="button">Open settings</button></footer>
+      <footer>
+        <button id="refresh" type="button" aria-label="Refresh status" title="Refresh status">↻</button>
+        <button id="settings" type="button">Open settings <span aria-hidden="true">↗</span></button>
+      </footer>
     </main>
     <script type="module" src="./index.js"></script>
   </body>

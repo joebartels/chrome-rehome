@@ -38,7 +38,7 @@ function fixture() {
   };
   let phase: ControlStatus['phase'] = 'checking';
   const intents: { target: TargetHint }[] = [];
-  const controls = { getStatus: (): ControlStatus => ({ version: {workerId:'worker',revision:0}, phase, savedEnabled:true }),
+  const controls = { getStatus: (): ControlStatus => ({ version: {workerId:'worker',revision:0}, phase, features: {groupingEnabled:true,deduplicationEnabled:true}, savedEnabled:true }),
     toggleNativeTabProtected(target: TargetHint) { intents.push({target}); return Promise.resolve({kind:'ok' as const,status:controls.getStatus()}); } };
   const failure = vi.fn();
   return { api: { runtime, contextMenus } as unknown as Pick<typeof chrome, 'runtime' | 'contextMenus'>, runtime, contextMenus, items, calls, controls, intents, failure,

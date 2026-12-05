@@ -13,19 +13,18 @@ A fresh installation starts **Paused**. Recent tabs work while paused, so you ca
 
 ## Try one rule
 
-1. In the popup, choose **Open settings**, then **Add grouping rule**.
-2. Enter `https://example.com/*` as the pattern and `Example` as the group name.
-3. Paste `https://example.com/guide` into **URL to preview**. The preview should name your rule and group.
-4. Choose **Save settings** and wait for **Settings saved.** Saving rules does not resume processing.
-5. Return to the popup, choose **Resume**, and wait for **Active**. Open a fresh link to `https://example.com/` to try the rule.
+1. In the popup, choose **Open settings**. In **Auto-grouping tabs**, turn on the switch and choose **Add rule**.
+2. Enter `https://example.com/*` as the pattern and `Example` as the group name. Press Enter or leave the field, then wait for **Saved**.
+3. Expand **Test a URL**. Enter `https://example.com/guide`. The preview should name your rule and group.
+4. For a grouping-only trial, turn **Tab de-duplication** off. In the popup, turn on **Processing** and wait for **Active**. Click a [trial link](../testing/cross-window-links.html) to open a fresh matching tab. It should join the Example group.
 
-Preview uses your draft without opening pages or changing tabs. Actual placement can differ: an existing duplicate's group and window take priority over your grouping rule. See [Rules and preview](rules.md) for examples.
+The preview runs locally, including while paused. See [Rules and preview](rules.md) for matching examples and the [manual checkpoints](../testing/settings-checkpoints.md) for independent feature, exception and autosave checks.
 
 ## Protect tabs you need to keep
 
-ChromeReHome cannot detect unsaved edits. Before enabling it, select each important tab and check **Protect this tab** in the popup. Use protection for deliberate duplicates, too. Protection lasts for the session; mark those tabs again after reloading the extension or restarting Chrome.
+Before enabling automation on tabs with unsaved work, select each tab and open **Protect this tab** in the popup. **Allow duplicates** exempts it from duplicate matching and closure. **Skip auto-grouping** exempts it from grouping rules. Select both to exempt it from both features. These exceptions clear when the tab closes or when the extension or browser restarts.
 
-Choose **Pause** whenever you want to stop automatic grouping and duplicate closure. An action already issued to Chrome may still finish. **Resume** handles future eligible navigation; it does not sweep through tabs opened while paused.
+Turn off **Processing** whenever you want to stop automatic grouping and duplicate closure. An action already issued to Chrome may still finish. Turning it back on handles future eligible navigation; it does not sweep through tabs opened while paused.
 
 After rebuilding, reload ChromeReHome at `chrome://extensions` and check its displayed version against [the manifest](../../manifest.json). Saved rules and activation remain, but manual protection clears. Pause before reloading if you want time to protect tabs again.
 

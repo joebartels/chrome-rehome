@@ -148,7 +148,7 @@ test('unsupported tab context is contained and existing popup protection remains
   const popup=await context.newPage();await popup.goto(`chrome-extension://${id}/popup/index.html`);
   await worker.evaluate(id=>chrome.tabs.update(id,{active:true}),tab.id!);
   await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible();
-  await expect(popup.getByRole('checkbox',{name:'Protect this tab'})).toBeEnabled();
-  await popup.getByRole('checkbox',{name:'Protect this tab'}).click();await expect(popup.getByRole('checkbox',{name:'Protect this tab'})).toBeChecked();
+  await expect(popup.getByRole('checkbox',{name:'Allow duplicates'})).toBeEnabled();
+  await popup.getByRole('checkbox',{name:'Allow duplicates'}).click();await expect(popup.getByRole('checkbox',{name:'Allow duplicates'})).toBeChecked();
   expect(await worker.evaluate(()=>menuBoundary.trace.filter(t=>t.kind==='create'&&!t.failed))).toEqual([]);
 },true));

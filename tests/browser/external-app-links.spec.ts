@@ -24,7 +24,7 @@ async function config(options: Page, url: string, enabled: boolean, title = 'Ext
       duplicateRules: []
     }
   }), { enabled, url, title });
-  await expect(options.getByRole('status')).toContainText(enabled ? 'enabled' : 'disabled');
+  await expect(options.getByRole('status')).toContainText(enabled ? 'are on' : 'are paused');
 }
 
 async function runNativeCase(name: NativeCase, testInfo: TestInfo) {

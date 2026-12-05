@@ -1,4 +1,4 @@
-import { isProtected, type ProtectedIdentity } from './protections';
+import { appliesToFeature, tabProtection, type ProtectedIdentity } from './protections';
 export type NavigationToken = Readonly<{ epoch: symbol; tabId: number; generation: number }>;
 export type CandidateNavigation = NavigationToken & Readonly<{
   url: string; documentId: string; observedSequence: number;
@@ -12,6 +12,7 @@ export type CandidateTab = Readonly<{
 }>;
 export type DuplicateIdentity = Readonly<{
   identify(candidate: { url: string; incognito: boolean }): string | undefined;
+  allowsDuplicates?(candidate: { url: string; incognito: boolean }): boolean;
 }>;
 export type CandidateSelection =
   | Readonly<{ kind: 'skip'; reason: 'invalid-input' | 'stale-trigger' | 'unavailable-trigger' | 'superseded' | 'no-duplicates' }>
@@ -53,11 +54,17 @@ function copyTab(tab: CandidateTab): CandidateTab {
     ...('pendingUrl' in tab ? { pendingUrl: tab.pendingUrl } : {}) });
 }
 
+type SelectionOptions = Readonly<{
+  allowNoDuplicates: true;
+  protectedTabs?: readonly ProtectedIdentity[];
+  deduplicationEnabled?: boolean;
+}>;
+
 export function selectCandidates(trigger: CandidateNavigation, tabs: readonly CandidateTab[], view: NavigationView, identity: DuplicateIdentity): CandidateSelection;
-export function selectCandidates(trigger: CandidateNavigation, tabs: readonly CandidateTab[], view: NavigationView, identity: DuplicateIdentity, options: { allowNoDuplicates: true; protectedTabs?: readonly ProtectedIdentity[] }): CandidateSelection | SingleCandidate;
+export function selectCandidates(trigger: CandidateNavigation, tabs: readonly CandidateTab[], view: NavigationView, identity: DuplicateIdentity, options: SelectionOptions): CandidateSelection | SingleCandidate;
 export function selectCandidates(
   trigger: CandidateNavigation, tabs: readonly CandidateTab[], view: NavigationView, identity: DuplicateIdentity,
-  options?: { allowNoDuplicates: true; protectedTabs?: readonly ProtectedIdentity[] },
+  options?: SelectionOptions,
 ): CandidateSelection | SingleCandidate {
   const skip = (reason: Extract<CandidateSelection, { kind: 'skip' }>['reason']): CandidateSelection => Object.freeze({ kind: 'skip', reason });
   if (!validNavigation(trigger) || !view || typeof view.epoch !== 'symbol' || !validId(view.revision)
@@ -88,10 +95,18 @@ export function selectCandidates(
     return !event || nativeHref(event.url) === href;
   }
   const triggerTab = byTab.get(trigger.tabId);
-  if (!triggerTab || !available(triggerTab) || triggerTab.audible || isProtected(triggerTab, options?.protectedTabs ?? [])) return skip('unavailable-trigger');
-  const key = identity.identify({ url: triggerTab.url!, incognito: triggerTab.incognito });
-  if (key === undefined) return skip('unavailable-trigger');
-  const matching = tabs.filter((tab) => available(tab) && tab.incognito === triggerTab.incognito
+  if (!triggerTab || !available(triggerTab) || triggerTab.audible) return skip('unavailable-trigger');
+  const exceptions = options?.protectedTabs ?? [];
+  const exception = tabProtection(triggerTab, exceptions);
+  const skipDeduplication = options?.deduplicationEnabled === false || appliesToFeature(exception, 'allowDuplicates');
+  if (skipDeduplication && appliesToFeature(exception, 'skipGrouping')) return skip('unavailable-trigger');
+  const candidate = { url: triggerTab.url!, incognito: triggerTab.incognito };
+  const key = skipDeduplication ? undefined : identity.identify(candidate);
+  if (key === undefined && !skipDeduplication && !identity.allowsDuplicates?.(candidate)) return skip('unavailable-trigger');
+  const excludedIds = new Set(exceptions.filter(entry => entry.incognito === triggerTab.incognito && appliesToFeature(entry, 'allowDuplicates'))
+    .map(entry => entry.tabId));
+  const matching = key === undefined ? [] : tabs.filter((tab) => available(tab) && tab.incognito === triggerTab.incognito
+    && !excludedIds.has(tab.id)
     && identity.identify({ url: tab.url!, incognito: tab.incognito }) === key);
   let winner = live;
   for (const tab of matching) {
@@ -108,7 +123,7 @@ export function selectCandidates(
     return Object.freeze({ kind: 'single', closureEligible: true, epoch: view.epoch, revision: view.revision, winner: copyTab(triggerTab),
       navigation: Object.freeze({ ...live }), duplicates: Object.freeze([]) as readonly [] });
   }
-  return Object.freeze({ kind: 'selected', closureEligible: !duplicates.some(tab => tab.audible || isProtected(tab, options?.protectedTabs ?? [])), epoch: view.epoch, revision: view.revision, winner: copyTab(triggerTab),
+  return Object.freeze({ kind: 'selected', closureEligible: !duplicates.some(tab => tab.audible), epoch: view.epoch, revision: view.revision, winner: copyTab(triggerTab),
     navigation: Object.freeze({ epoch: live.epoch, tabId: live.tabId, generation: live.generation, url: live.url,
       documentId: live.documentId, observedSequence: live.observedSequence }),
     duplicates: Object.freeze(duplicates), anchor: duplicates[0]! });

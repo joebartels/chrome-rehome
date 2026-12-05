@@ -1,4 +1,5 @@
-import { isControlReply, type ControlCommand, type ControlReply, type ControlVersion, type RuleLists, type TabReceipt, type TargetHint } from './protocol';
+import type { SettingsEdit } from '../config/edits';
+import { isControlReply, type ExceptionFeature, type ControlCommand, type ControlReply, type ControlVersion, type TabReceipt, type TargetHint } from './protocol';
 
 type Transport = { sendMessage(message: ControlCommand): Promise<unknown> };
 export function createControlClient(transport: Transport) {
@@ -11,8 +12,8 @@ export function createControlClient(transport: Transport) {
   return {
     getStatus: (target?: TargetHint) => send({ kind: 'get-status', ...(target ? { target } : {}) }),
     setEnabled: (expected: ControlVersion, enabled: boolean) => send({ kind: 'set-enabled', expected, enabled }),
-    setTabProtected: (expected: ControlVersion, target: TabReceipt, protectedValue: boolean) =>
-      send({ kind: 'set-tab-protected', expected, target, protected: protectedValue }),
-    saveRules: (expected: ControlVersion, baseRules: RuleLists, rules: RuleLists) => send({ kind: 'save-rules', expected, baseRules, rules }),
+    setTabProtected: (expected: ControlVersion, target: TabReceipt, protectedValue: boolean, feature?: ExceptionFeature) =>
+      send({ kind: 'set-tab-protected', expected, target, protected: protectedValue, ...(feature ? { feature } : {}) }),
+    editSettings: (edit: SettingsEdit) => send({ kind: 'edit-settings', edit }),
   };
 }

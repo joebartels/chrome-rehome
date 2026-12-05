@@ -1,43 +1,18 @@
-export type GroupingRule = Readonly<{ pattern: string; group: string; enabled?: boolean }>;
+import { compileUrlPattern } from './url-pattern';
+
+export type GroupingRule = Readonly<{ id?: string; pattern: string; group: string; enabled?: boolean }>;
 
 type Compilation =
   | { kind: 'ready'; rules: readonly GroupingRule[]; match(url: string): GroupingRule | undefined }
-  | { kind: 'invalid'; message: string; ruleIndex?: number };
+  | { kind: 'invalid'; message: string; ruleIndex?: number; field?: 'pattern' | 'group' };
 
 function validText(value: string, maximum: number): boolean {
   return value.length > 0 && value.length <= maximum && value.trim() === value && !/\p{Cc}/u.test(value);
 }
 
-// URLPattern syntax is richer than our language: only stars reach it unescaped.
-// These regexes adapt syntax; native URLPattern owns all URL matching.
-function literalComponent(value: string): string {
-  return value.replace(/[+?:{}()\\]/g, '\\$&').replace(/\*+/g, '*');
-}
-
-function compilePattern(pattern: string): URLPattern[] {
-  const parts = /^(https?|\*):\/\/([^/]+)(\/.*)?$/i.exec(pattern);
-  const authority = parts?.[2];
-  if (!parts || !authority || !/^(?:\[[^\]]+\]|[^:@]+)(?::[0-9]+)?$/.test(authority)) {
-    throw new Error('Use an HTTP(S) URL with a hostname and optional numeric port.');
-  }
-  // URL serialization can encode raw hostname stars (Chromium) or decode %2A
-  // (Node). Preserve syntax here; URLPattern canonicalizes the literal hostname.
-  const hostname = authority.startsWith('[')
-    ? authority.slice(0, authority.indexOf(']') + 1)
-    : authority.split(':')[0]!;
-  const schemes = parts[1] === '*' ? ['http', 'https'] : [parts[1]!.toLowerCase()];
-  return schemes.map((scheme) => {
-    // Parse each scheme separately: :80 and :443 have different default semantics.
-    const url = new URL(`${scheme}://${authority}${parts[3] ?? '/'}`);
-    return new URLPattern({
-      protocol: scheme,
-      hostname: literalComponent(hostname),
-      port: url.port,
-      pathname: literalComponent(url.pathname),
-      search: '*',
-      hash: '*',
-    });
-  });
+export function groupNameError(value: string): string | undefined {
+  if (value === '') return 'Enter a group name.';
+  if (!validText(value, 80)) return 'Use 1–80 characters without outer spaces or control characters.';
 }
 
 // Shared by matching and preview so unsupported input is distinct from no match.
@@ -60,24 +35,23 @@ export function compileGroupingRules(raw: unknown): Compilation {
     const value: unknown = raw[ruleIndex];
     if (value === null || typeof value !== 'object' || Array.isArray(value) ||
       !Object.hasOwn(value, 'pattern') || !Object.hasOwn(value, 'group') ||
-      Reflect.ownKeys(value).length !== (Object.hasOwn(value, 'enabled') ? 3 : 2) ||
+      Reflect.ownKeys(value).length !== 2 + Number(Object.hasOwn(value, 'enabled')) + Number(Object.hasOwn(value, 'id')) ||
       (Object.hasOwn(value, 'enabled') && typeof (value as Record<string, unknown>).enabled !== 'boolean')) {
-      return { kind: 'invalid', ruleIndex, message: 'Each rule must contain only pattern and group, with optional boolean enabled.' };
+      return { kind: 'invalid', ruleIndex, message: 'A grouping rule requires a pattern and group, with an optional ID and enabled flag.' };
     }
-    const { pattern, group, enabled } = value as Record<string, unknown>;
-    if (typeof pattern !== 'string' || !validText(pattern, 2048) || pattern.includes('\\')) {
-      return { kind: 'invalid', ruleIndex, message: 'Pattern must be 1–2048 characters without surrounding whitespace, controls or backslashes.' };
+    const { id, pattern, group, enabled } = value as Record<string, unknown>;
+    if (Object.hasOwn(value, 'id') && (typeof id !== 'string' || !validText(id, 128))) {
+      return { kind: 'invalid', ruleIndex, message: 'Invalid rule ID.' };
     }
-    if (pattern.includes('?') || pattern.includes('#')) {
-      return { kind: 'invalid', ruleIndex, message: 'Query and fragment syntax is unsupported in grouping patterns.' };
-    }
-    if (typeof group !== 'string' || !validText(group, 80)) {
-      return { kind: 'invalid', ruleIndex, message: 'Group must be 1–80 characters without surrounding whitespace or controls.' };
-    }
+    if (typeof pattern !== 'string') return { kind: 'invalid', ruleIndex, field: 'pattern', message: 'Pattern must be text.' };
     try {
-      entries.push({ rule: Object.freeze({ pattern, group, ...(Object.hasOwn(value, 'enabled') ? { enabled: enabled as boolean } : {}) }), patterns: compilePattern(pattern) });
-    } catch {
-      return { kind: 'invalid', ruleIndex, message: 'Pattern must be a valid HTTP(S) URL with a hostname and optional numeric port.' };
+      const patterns = compileUrlPattern(pattern);
+      if (typeof group !== 'string') return { kind: 'invalid', ruleIndex, field: 'group', message: 'Group name must be text.' };
+      const error = groupNameError(group);
+      if (error) return { kind: 'invalid', ruleIndex, field: 'group', message: error };
+      entries.push({ rule: Object.freeze({ pattern, group, ...(Object.hasOwn(value, 'id') ? { id: id as string } : {}), ...(Object.hasOwn(value, 'enabled') ? { enabled: enabled as boolean } : {}) }), patterns });
+    } catch (error) {
+      return { kind: 'invalid', ruleIndex, field: 'pattern', message: error instanceof Error ? error.message : 'Invalid URL pattern.' };
     }
   }
   const rules = Object.freeze(entries.map(({ rule }) => rule));

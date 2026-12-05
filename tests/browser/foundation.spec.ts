@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
 import validV3 from '../fixtures/config/valid-v3.json' with { type: 'json' };
+import validV5 from '../fixtures/config/valid-v5.json' with { type: 'json' };
 import validV4 from '../fixtures/config/valid-v4.json' with { type: 'json' };
 import invalidV3 from '../fixtures/config/invalid-v3.json' with { type: 'json' };
 import { duplicateCases, duplicateCompilationCases, invalidCandidates } from '../fixtures/duplicate-cases';
@@ -28,8 +29,8 @@ const test = base.extend<{ foundation: Foundation }>({
       const extensionId = new URL(worker.url()).host;
       const options = await context.newPage();
       await options.goto(`chrome-extension://${extensionId}/options/index.html`);
-      await expect(options.getByRole('heading', { name: 'ChromeReHome installed' })).toBeVisible();
-      await expect(options.getByRole('status')).toContainText('disabled');
+      await expect(options.getByRole('heading', { name: 'ChromeReHome / Settings' })).toBeVisible();
+      await expect(options.getByRole('status')).toContainText('are paused');
       await context.route(/^https?:\/\/foundation\.test\//, (route) => route.fulfill({
         contentType: 'text/html', body: '<title>Foundation fixture</title><h1>Navigation fixture</h1>',
       }));
@@ -49,14 +50,14 @@ test('loads, preserves tabs and groups through navigation, and revives a termina
   const { context, options, worker, extensionId } = foundation;
   const errors: string[] = [];
   options.on('pageerror', (error) => errors.push(error.message));
-  await options.evaluate((config) => chrome.storage.local.set({ chromeReHomeConfig: config }), validV4);
+  await options.evaluate((config) => chrome.storage.local.set({ chromeReHomeConfig: config }), validV5);
   const storedBytes = await options.evaluate(async () => JSON.stringify((await chrome.storage.local.get('chromeReHomeConfig')).chromeReHomeConfig));
-  expect(JSON.parse(storedBytes)).toEqual(validV4);
-  await expect(options.getByRole('status')).toContainText('enabled');
+  expect(JSON.parse(storedBytes)).toEqual(validV5);
+  await expect(options.getByRole('status')).toContainText('are on');
   await expect(options.getByRole('status')).toContainText('Older duplicate tabs may close after verified placement.');
   await expect(options.getByRole('status')).toContainText('Interrupted operations may pause processing until Chrome restarts.');
   await options.reload();
-  await expect(options.getByRole('status')).toContainText('enabled');
+  await expect(options.getByRole('status')).toContainText('are on');
   await expect(options.getByRole('status')).toHaveAttribute('data-severity', 'info');
   expect(await options.evaluate(async () => JSON.stringify((await chrome.storage.local.get('chromeReHomeConfig')).chromeReHomeConfig))).toBe(storedBytes);
   const first = await context.newPage();
@@ -192,7 +193,7 @@ test('runs the actual duplicate compiler with native Chromium URL and URLSearchP
   }
 });
 
-for (const legacy of [{schemaVersion:1, enabled:true}, validV2, validV3]) {
+for (const legacy of [{schemaVersion:1, enabled:true}, validV2, validV3, validV4]) {
   test(`migrates version ${legacy.schemaVersion} in memory without writing storage`, async ({ foundation }) => {
     const { options } = foundation;
     await options.evaluate((config) => chrome.storage.local.set({ chromeReHomeConfig: config }), legacy);
@@ -200,7 +201,7 @@ for (const legacy of [{schemaVersion:1, enabled:true}, validV2, validV3]) {
     expect(JSON.parse(bytes)).toEqual(legacy);
     const before = await snapshot(options);
     await options.reload();
-    await expect(options.getByRole('status')).toContainText('enabled');
+    await expect(options.getByRole('status')).toContainText('are on');
     await expect(options.getByRole('status')).toHaveAttribute('data-severity', 'info');
     expect(await options.evaluate(async () => JSON.stringify((await chrome.storage.local.get('chromeReHomeConfig')).chromeReHomeConfig))).toBe(bytes);
     expect(await snapshot(options)).toEqual(before);

@@ -12,9 +12,9 @@ afterEach(() => { vi.unstubAllGlobals(); });
 describe('options status', () => {
   it.each([true, false])('truthful enabled/disabled replacement status enabled=%s', (enabled) => {
     const view = createOptionsView(parseConfig({ schemaVersion: 4, enabled, groupingRules: [], duplicateRules: [] }));
-    expect(view.heading).toContain('ChromeReHome installed');
-    expect(view.message).toContain(enabled ? 'enabled' : 'disabled');
-    expect(view.message).toBe(enabled ? 'Automatic replacement is enabled. Older duplicate tabs may close after verified placement. Interrupted operations may pause processing until Chrome restarts.' : 'Automatic replacement is disabled.');
+    expect(view.heading).toContain('ChromeReHome / Settings');
+    expect(view.message).toContain(enabled ? 'are on' : 'are paused');
+    expect(view.message).toBe(enabled ? 'Auto-grouping and tab de-duplication are on. Older duplicate tabs may close after verified placement. Interrupted operations may pause processing until Chrome restarts.' : 'Auto-grouping and tab de-duplication are paused. Turn on Processing in the toolbar popup to resume.');
     expect(view.severity).toBe('info');
   });
 
@@ -27,10 +27,10 @@ describe('options status', () => {
     const target = elements();
     const mounted = mountOptions(target, repository);
     await mounted.ready;
-    expect(target.heading.textContent).toContain('ChromeReHome installed');
+    expect(target.heading.textContent).toContain('ChromeReHome / Settings');
     expect(target.message.textContent).toMatch(message);
     expect(target.message.dataset.severity).toBe('error');
-    expect(target.message.textContent).toContain('Automatic replacement is unavailable.');
+    expect(target.message.textContent).toContain('Automatic processing is unavailable.');
     expect(target.message.textContent).not.toContain('never closed');
     expect(write).not.toHaveBeenCalled();
     mounted.dispose();
@@ -60,10 +60,10 @@ describe('options status', () => {
       },
     } });
     await import('../../src/options/index');
-    await vi.waitFor(() => expect(target.message.textContent).toContain('disabled'));
+    await vi.waitFor(() => expect(target.message.textContent).toContain('are paused'));
     enabled = true;
     for (const listener of listeners) listener({ chromeReHomeConfig: {} }, 'local');
-    await vi.waitFor(() => expect(target.message.textContent).toContain('enabled'));
+    await vi.waitFor(() => expect(target.message.textContent).toContain('are on'));
     teardown();
     expect(listeners.size).toBe(0);
     expect(write).not.toHaveBeenCalled();
@@ -79,14 +79,14 @@ describe('options status', () => {
     const target = elements();
     const mounted = mountOptions(target, repository);
     await repository.save({ schemaVersion: 4, enabled: true, groupingRules: [], duplicateRules: [] });
-    expect(target.message.textContent).toContain('enabled');
+    expect(target.message.textContent).toContain('are on');
     resolve({ schemaVersion: 4, enabled: false, groupingRules: [], duplicateRules: [] });
     await mounted.ready;
-    expect(target.message.textContent).toContain('enabled');
+    expect(target.message.textContent).toContain('are on');
     mounted.dispose();
     mounted.dispose();
     await repository.save({ schemaVersion: 4, enabled: false, groupingRules: [], duplicateRules: [] });
-    expect(target.message.textContent).toContain('enabled');
+    expect(target.message.textContent).toContain('are on');
     expect(detach).toHaveBeenCalledTimes(1);
   });
 });

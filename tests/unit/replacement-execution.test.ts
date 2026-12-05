@@ -530,7 +530,7 @@ it('a genuinely relaxed-equivalent passive URL change never authorizes closure',
   const f = fixture();
   const identity = compileDuplicateRules([
     {
-      origin: 'https://example.com',
+      match: 'https://example.com',
       ignoreQueryParameters: ['tracking'],
       ignoreFragment: false,
       ignoreTrailingSlash: false,

@@ -16,7 +16,7 @@ npm run build
 npm run check:package
 ```
 
-Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `dist/`. Pin ChromeReHome to the toolbar, choose **Open settings** in its popup, and add your rules. Choose **Resume** when you are ready.
+Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `dist/`. Pin ChromeReHome to the toolbar, choose **Open settings** in its popup, and choose **Auto-grouping tabs**, **Tab de-duplication**, or both. Add your rules and policies. Valid edits save automatically. Turn on **Processing** in the popup when you are ready.
 
 The [getting started guide](docs/users/getting-started.md) walks through setup and your first trial. Check [manifest.json](manifest.json) for the minimum Chrome version.
 
@@ -24,6 +24,7 @@ The [getting started guide](docs/users/getting-started.md) walks through setup a
 
 - [Features and protections](docs/users/features.md)
 - [Writing rules](docs/users/rules.md)
+- [Test each feature yourself](docs/testing/settings-checkpoints.md)
 - [Troubleshooting](docs/support/troubleshooting.md) and [privacy](docs/support/privacy.md)
 - [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md)
 - [All documentation](docs/README.md)

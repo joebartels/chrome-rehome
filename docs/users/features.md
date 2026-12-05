@@ -10,13 +10,13 @@ A foreground open selects the incoming tab and brings its destination window for
 
 ## Replace duplicate tabs
 
-After checking the documents and placement, ChromeReHome can close older duplicates one at a time. It compares URLs conservatively unless you add a [duplicate policy](rules.md#duplicate-policies). Two pages matching the same group rule are not necessarily duplicates.
+With **Tab de-duplication** enabled, ChromeReHome can close older eligible duplicates one at a time after checking their documents and placement. It compares URLs conservatively unless you add a [duplicate policy](rules.md#duplicate-policies). Two pages matching the same group rule are not necessarily duplicates.
 
 Replacement is not an all-or-nothing operation. A tab can navigate between the last check and Chrome closing it, and earlier closures remain if a later step stops. ChromeReHome has no undo or rollback for the operation. Use manual protection for pages with work you need to retain.
 
 ## Pause and resume
 
-The toolbar popup controls both automatic grouping and duplicate closure. **Active** means processing readiness has been checked. **Paused** means automatic processing is off.
+The popup has three switches. **Processing** pauses or resumes automatic work. **Auto-grouping tabs** and **Tab de-duplication** each control one feature and mirror their switches in Settings. You can change either while paused. Resuming uses your saved choices. **Active** means processing readiness has been checked. **Paused** means automatic processing is off.
 
 Pause covers normal windows and incognito windows the extension can access. Already issued browser actions may finish after you pause. Resume applies to future eligible navigation, with no scan or replay of existing tabs. Ordinary page reloads are skipped; opening a fresh link is a better way to try a rule.
 
@@ -24,27 +24,27 @@ Pause covers normal windows and incognito windows the extension can access. Alre
 
 Chrome's navigation information cannot prove that you deliberately opened a page. Some script-driven links and configured startup pages can qualify for automatic grouping and duplicate closure, including after the extension's background worker restarts. Skipping reloads does not guarantee that later scripts on a restored page are excluded. These navigations still have to pass the normal checks, but they do not always require a click.
 
-Use **Pause** when you want automatic processing off, and [protect tabs](#keep-a-tab) whose contents you need to keep. The [navigation rules in source](../../src/background/navigation.ts) define which browser events qualify.
+Turn off **Processing** to pause automatic work, and [protect tabs](#keep-a-tab) whose contents you need to keep. The [navigation rules in source](../../src/background/navigation.ts) define which browser events qualify.
 
 ## Keep a tab
 
-Select a tab and check **Protect this tab** in the popup. ChromeReHome does not inspect page contents or detect unsaved edits, so protect forms, editors, and deliberate duplicates yourself.
+Select the tab and open **Protect this tab** in the toolbar popup. Each choice takes effect immediately.
 
-| Situation | Behavior |
+| Choice or tab state | Behavior |
 | --- | --- |
-| Pinned tab | Excluded from automatic placement and duplicate replacement. |
-| Incoming tab is audible or manually protected | Automatic processing skips it. |
-| An older duplicate is audible or manually protected | The incoming tab can still inherit its location, but all older duplicates remain for that operation. |
+| Skip auto-grouping | Grouping rules skip this tab. Enabled de-duplication can still move it into an older duplicate's location. |
+| Allow duplicates | The tab is excluded from duplicate matching. It can remain alongside an identical URL, and its location cannot pull another tab into its window or group. Grouping rules can still apply. |
+| Both choices | Both features skip this tab. Other eligible copies can still be processed. |
+| Pinned | Excluded from automatic placement and duplicate replacement. |
+| Audible | An audible incoming tab is skipped. An older eligible audible duplicate can supply a destination, but the older copies stay open for that operation. |
 
-Manual protection follows the same tab through navigation, page reload, and background-worker suspension. It ends when the tab closes or is replaced, or when the extension or Chrome restarts. A new tab does not inherit an older tab's protection.
+Under the corresponding feature in Settings, each exception appears with the live tab title and **Open tab · This session**. Removing one exception leaves the other choice intact. Manual exceptions follow a tab through navigation, page reload and background-worker suspension. They clear when the tab closes or is replaced, or when the extension or Chrome restarts. Unsaved page edits cannot be detected automatically.
 
-On Chrome versions that support the tab-strip menu, right-click a tab and choose **Toggle tab protection**. This affects only the tab you right-click, even if several tabs are highlighted. The popup remains available when that menu is unsupported. Both controls work while processing is paused.
-
-The toolbar shows a lock badge for the selected protected tab. Background tabs have no custom marker; select the tab and open the popup to confirm protection.
+On Chrome versions that support the tab-strip menu, **Toggle tab protection** enables both exceptions for the right-clicked tab. Using it on a tab with both exceptions clears both. This also works while processing is paused. A lock badge marks a tab with either exception. The popup shows the individual choices.
 
 ## Recent tabs
 
-The popup offers a short list of recently opened or selected tabs across windows. Background opens count, as does selection during a re-home. Click a row to switch to the existing tab and bring its window forward; a collapsed destination group opens so the tab is visible.
+Expand **Recent tabs** in the popup to see recently opened or selected tabs across windows. Background opens count, as does selection during a re-home. Click a row to switch to the existing tab and bring its window forward; a collapsed destination group opens so the tab is visible.
 
 Recent tabs work while automatic processing is paused. They include web pages, local files, and new tabs, but are not a complete browsing history. The list clears when the extension or browser restarts and fills again as you open or select tabs.
 

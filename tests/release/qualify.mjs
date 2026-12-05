@@ -231,7 +231,8 @@ const storage = page => page.eval(() => chrome.storage.local.get());
 const status = page => page.eval(() => document.querySelector('#status-message')?.textContent);
 const options = async ({ cdp, base, packaged }) => {
   const page = await cdp.open(base + '/' + packaged.optionsPage);
-  await until('options render', () => page.eval(() => ({ url: location.href, status: document.querySelector('#status-message')?.textContent })), value => value.status?.startsWith('Automatic replacement'));
+  await until('options render', () => page.eval(() =>
+    document.querySelector('#status-message')?.getAttribute('data-severity') === 'info'));
   return page;
 };
 const button = (page, label) => page.eval(name => {
@@ -252,15 +253,15 @@ const state = page => page.eval(async () => ({
 const protections = page => page.eval(async () => (await chrome.storage.session.get('chromeReHomeProtections')).chromeReHomeProtections);
 const badge = (page, tabId) => page.eval(async id => ({ text: await chrome.action.getBadgeText({tabId:id}), title: await chrome.action.getTitle({tabId:id}) }), tabId);
 const popupState = page => page.eval(() => ({ heading: document.querySelector('#status-heading')?.textContent,
-  enabled: !document.querySelector('#protect')?.disabled, checked: document.querySelector('#protect')?.checked }));
+  enabled: !document.querySelector('#allow-duplicates')?.disabled, checked: document.querySelector('#allow-duplicates')?.checked }));
 const popupDetails = page => page.eval(() => ({
   heading: document.querySelector('#status-heading')?.textContent,
   description: document.querySelector('#status-description')?.textContent,
   message: document.querySelector('#message')?.textContent,
   targetMessage: document.querySelector('#target-message')?.textContent,
-  resumeDisabled: document.querySelector('#resume')?.disabled,
-  protectionDisabled: document.querySelector('#protect')?.disabled,
-  checked: document.querySelector('#protect')?.checked,
+  processingDisabled: document.querySelector('#processing')?.disabled,
+  protectionDisabled: document.querySelector('#allow-duplicates')?.disabled,
+  checked: document.querySelector('#allow-duplicates')?.checked,
 }));
 async function verifyPopup(popup, observer, label, accept) {
   try { return await until(label, () => popupDetails(popup), accept); }
@@ -332,18 +333,32 @@ async function updateTrial(env, candidatePackage) {
     value => value.length === 1 && value[0].version === baselinePackage.displayVersion);
   assert.equal(before[0].id, extensionId);
   assert.equal(before[0].state, 'ENABLED');
-  await button(previous, 'Add grouping rule');
+  const manualSave = await previous.eval(() =>
+    [...document.querySelectorAll('button')].some(node => node.textContent === 'Save settings'));
+  if (manualSave) await button(previous, 'Add grouping rule');
+  else await previous.eval(() => document.querySelector('#add-groupingRules').click());
   await previous.eval(pattern => {
-    const [patternInput, groupInput] = [...document.querySelectorAll('input[type=text]')];
-    patternInput.value = pattern;
-    patternInput.dispatchEvent(new Event('input', {bubbles:true}));
-    groupInput.value = 'Persisted release rule';
-    groupInput.dispatchEvent(new Event('input', {bubbles:true}));
+    const [patternInput, groupInput] = [...document.querySelectorAll('fieldset input[type=text], [role=group] input[type=text]')];
+    for (const [input, value] of [[patternInput, pattern], [groupInput, 'Persisted release rule']]) {
+      input.focus();
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles:true }));
+      input.blur();
+    }
   }, origin + '/remote-*');
-  await button(previous, 'Save settings');
-  const saved = await until('settings persisted from previous package', () => storage(previous), value => !!value.chromeReHomeConfig);
-  assert.deepEqual(saved, { chromeReHomeConfig: { schemaVersion:4, enabled:false,
-    groupingRules:[{ enabled:true, pattern:origin + '/remote-*', group:'Persisted release rule' }], duplicateRules:[] } });
+  if (manualSave) await button(previous, 'Save settings');
+  const saved = await until('settings persisted from previous package', () => storage(previous),
+    value => value.chromeReHomeConfig?.groupingRules?.length === 1);
+  const rule = { enabled:true, pattern:origin + '/remote-*', group:'Persisted release rule' };
+  if (manualSave) {
+    assert.deepEqual(saved, { chromeReHomeConfig: { schemaVersion:4, enabled:false, groupingRules:[rule], duplicateRules:[] } });
+  } else {
+    const { id } = saved.chromeReHomeConfig.groupingRules[0];
+    assert.equal(typeof id, 'string');
+    assert(id.length > 0);
+    assert.deepEqual(saved, { chromeReHomeConfig: { schemaVersion:5, enabled:false, groupingEnabled:true, deduplicationEnabled:true,
+      groupingRules:[{ ...rule, id }], duplicateRules:[] } });
+  }
 
   // Swap the entire package at the path Chrome used to derive this unpacked ID.
   await rm(extension, { recursive:true });
@@ -360,7 +375,7 @@ async function updateTrial(env, candidatePackage) {
   const updated = await options({ ...env, packaged: candidatePackage });
   assert.deepEqual(await manifest(updated), { id:extensionId, version:candidatePackage.version });
   assert.deepEqual(await storage(updated), saved);
-  assert.match(await status(updated), /disabled/);
+  assert.match(await status(updated), /are paused/);
   record(`${baselinePackage.version} to ${candidatePackage.version} unpacked reload preserves ID and saved settings`, { build, before, after, saved });
 }
 
@@ -368,8 +383,8 @@ async function freshTrial(env) {
   const { cdp, extensionId, base, pid, build, packaged } = env;
   const observer = await options(env);
   assert.deepEqual(await manifest(observer), { id:extensionId, version:packaged.version });
-  assert.equal(await observer.eval(() => document.querySelector('#status-heading').textContent), 'ChromeReHome installed');
-  assert.match(await status(observer), /disabled/);
+  assert.equal(await observer.eval(() => document.querySelector('#status-heading').textContent), 'ChromeReHome / Settings');
+  assert.match(await status(observer), /are paused/);
   const first = await create(observer, 'paused-duplicate');
   const second = await create(observer, 'paused-duplicate');
   const popup = await cdp.open(base + '/' + packaged.popupPage);
@@ -394,9 +409,9 @@ async function freshTrial(env) {
     groupingRules:[{pattern:origin + '/remote-*', group:'Release group'}],
     duplicateRules:[{origin, ignoreQueryParameters:['utm_source'], ignoreFragment:false,
       ignoreTrailingSlash:false, sortQueryParameters:true}] };
-  const migrated = { ...legacy, schemaVersion:4,
-    groupingRules:legacy.groupingRules.map(rule => ({...rule, enabled:true})),
-    duplicateRules:legacy.duplicateRules.map(rule => ({...rule, enabled:true})) };
+  const migrated = { ...legacy, schemaVersion:5, groupingEnabled:true, deduplicationEnabled:true,
+    groupingRules:legacy.groupingRules.map(rule => ({...rule, group:'Qualified release group', id:'group-1', enabled:true})),
+    duplicateRules:legacy.duplicateRules.map(({origin:match,...rule}) => ({...rule,match,id:'policy-1',enabled:true})) };
   await observer.eval(value => chrome.storage.local.set({chromeReHomeConfig:value}), legacy);
   const migratedOptions = await options(env);
   const draft = await migratedOptions.eval(() => ({
@@ -407,39 +422,46 @@ async function freshTrial(env) {
   assert(draft.texts.includes('utm_source'));
   assert(draft.checks.filter(Boolean).length >= 3);
   assert.deepEqual(await storage(observer), { chromeReHomeConfig:legacy });
-  await button(migratedOptions, 'Save settings');
-  const persisted = await until('Save persists schema 4', () => storage(observer), value => value.chromeReHomeConfig?.schemaVersion === 4);
+  await migratedOptions.eval(() => {
+    const name = [...document.querySelectorAll('input')].find(input => input.value === 'Release group');
+    if (!name) throw Error('Group name field missing');
+    name.focus();
+    name.value = 'Qualified release group';
+    name.dispatchEvent(new Event('input', {bubbles:true}));
+    name.blur();
+  });
+  const persisted = await until('valid row edit persists schema 5', () => storage(observer), value => value.chromeReHomeConfig?.schemaVersion === 5);
   assert.deepEqual(persisted, { chromeReHomeConfig:migrated });
-  record('schema 3 settings load without writing and Save persists schema 4', { legacy, draft, persisted });
+  record('schema 3 settings load without writing and an autosaved edit persists schema 5', { legacy, draft, persisted });
 
   await setActive(observer, second);
   await until('popup protection available', () => popupState(popup), value => value.heading === 'Paused' && value.enabled && !value.checked);
-  await pressControl(popup, 'protect');
+  await pressControl(popup, 'allow-duplicates');
   const protectedTab = await selectedProtection(observer, [second.id]);
   const lockedBadge = await until('protected badge', () => badge(observer, second.id), value => value.text === '🔒');
-  assert.equal(lockedBadge.title, 'ChromeReHome — tab protected');
+  assert.equal(lockedBadge.title, 'ChromeReHome — allow duplicates');
   assert.deepEqual(await badge(observer, first.id), { text:'', title:'ChromeReHome' });
   await until('popup reflects protection', () => popupState(popup), value => value.heading === 'Paused' && value.enabled && value.checked);
-  await pressControl(popup, 'protect');
+  await pressControl(popup, 'allow-duplicates');
   await selectedProtection(observer, []);
   const clearedBadge = await until('cleared badge', () => badge(observer, second.id), value => value.text === '');
   assert.equal(clearedBadge.title, 'ChromeReHome');
   // Badge clearing can precede command verification when admission is checking.
   // Wait for the popup to confirm the target and reenable Resume before using it.
   const settled = await verifyPopup(popup, observer, 'popup confirms clearing protection', value =>
-    value.heading === 'Paused' && !value.protectionDisabled && !value.checked && !value.resumeDisabled);
+    value.heading === 'Paused' && !value.protectionDisabled && !value.checked && !value.processingDisabled);
   record('packaged popup protects and unprotects only the selected tab while paused', {
     selectedTab:second.id, protectedTab, lockedBadge, clearedBadge, settled,
     surface:'popup document in inactive extension tab',
   });
 
-  await pressControl(popup, 'resume');
+  await pressControl(popup, 'processing');
   await verifyPopup(popup, observer, 'popup resumes processing', value => value.heading === 'Active');
   const remote = await observer.eval(() => chrome.windows.create({url:'about:blank',focused:false}));
   const member = await create(observer, 'remote-member', {windowId:remote.id, active:true});
   const grouped = await waitTab(observer, member.id, tab => tab.groupId !== -1);
   const group = await observer.eval(id => chrome.tabGroups.get(id), grouped.groupId);
-  assert.equal(group.title, 'Release group');
+  assert.equal(group.title, 'Qualified release group');
   assert.equal(group.windowId, remote.id);
   const unmatchedSpare = await create(observer, 'destination-spare', {windowId:remote.id, active:true});
   await observer.eval(id => chrome.tabGroups.update(id, { collapsed:true }), group.id);
@@ -489,7 +511,7 @@ async function freshTrial(env) {
   });
 
   await until('popup confirms active target before Pause', () => popupState(popup), value => value.heading === 'Active' && value.enabled);
-  await pressControl(popup, 'pause');
+  await pressControl(popup, 'processing');
   await until('popup pauses processing again', () => popupState(popup), value => value.heading === 'Paused');
 
   if (report.supportsNativeTabMenu) {

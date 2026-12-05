@@ -50,7 +50,7 @@ function ruleFixture(count) {
   }));
   const duplicates = Array.from({ length: count }, (_, index) => ({
     enabled: true,
-    origin: index === count - 1 ? origin : `https://policy-${index}.example`,
+    match: index === count - 1 ? match : `https://policy-${index}.example`,
     ignoreQueryParameters: ['utm_source'],
     ignoreFragment: true,
     ignoreTrailingSlash: true,

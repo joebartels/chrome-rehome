@@ -1,6 +1,6 @@
 # Privacy and permissions
 
-ChromeReHome reads tab URLs and browser navigation information to group pages and compare duplicates locally. It reads live titles and group information to display recent tabs. It does not inspect page contents, so it cannot detect unsaved edits.
+ChromeReHome reads tab URLs and browser navigation information to group pages and compare duplicates locally. It reads live titles and group information to display recent tabs and live titles for open-tab exceptions in Settings. It does not inspect page contents, so it cannot detect unsaved edits.
 
 The extension code does not send telemetry or make network requests. The packaged extension has no host permissions, content scripts, or debugger permission. These statements describe ChromeReHome itself; pages you open and Chrome's own services have their own behavior.
 
@@ -8,11 +8,11 @@ The extension code does not send telemetry or make network requests. The package
 
 | Data | Where and why |
 | --- | --- |
-| Saved rules and Pause/Resume preference | Chrome's local extension storage. Rules include patterns, group names, origins, and ignored query names you enter. ChromeReHome does not use Chrome's sync storage. |
-| Manual protection | Session storage records tab identifiers and normal/incognito context. It survives page navigation and worker suspension, but clears on extension or browser restart. |
+| Saved rules, policies and feature preferences | Chrome's local extension storage. These include the master Pause/Resume preference, individual feature switches, and the hosts, URLs, patterns, group names and ignored query names you enter. ChromeReHome does not use Chrome's sync storage. |
+| Manual protection | Session storage records tab identifiers, normal/incognito context and which features the tab skips. It survives page navigation and worker suspension, but clears on extension or browser restart. |
 | Recent tabs | Session storage keeps a bounded list of tab identifiers, separated into normal and incognito lists. Titles and groups are read from live tabs for display rather than saved as a history. |
 | Recovery record | Session storage holds operation progress and tab/document identifiers so interrupted work can block further processing when necessary. It does not store page URLs or page contents. |
-| Unsaved rules and preview input | Settings-page memory until you save rules or close/reload the page. Preview URLs are not saved, logged, fetched, or used to change tabs. |
+| Incomplete edits and preview input | Uncommitted edits stay in settings-page memory. Valid row edits autosave on commit. Preview URLs stay in memory until the page closes or reloads. |
 
 URL-derived comparison values exist in memory while processing. Local settings can themselves contain sensitive addresses or names you have entered; review them before sharing.
 
@@ -30,7 +30,7 @@ The authoritative permission list is in [the manifest](../../manifest.json).
 
 ChromeReHome also uses Chrome's tabs API to move, select, and close tabs. Those actions do not each require the `tabs` permission; access to sensitive tab fields is the reason for requesting it.
 
-Incognito access is optional and must be enabled in Chrome's extension details. Duplicate comparison, placement, protection, and recent-tab display keep normal and incognito contexts separate; the global Pause control covers both accessible contexts.
+Incognito access is optional and must be enabled in Chrome's extension details. Settings shows open-tab exceptions only for its own normal or incognito context. Duplicate comparison, placement, protection, and recent-tab display keep normal and incognito contexts separate; the global Pause control covers both accessible contexts.
 
 ## Diagnostics and sharing
 

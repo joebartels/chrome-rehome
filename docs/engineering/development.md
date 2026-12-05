@@ -1,6 +1,6 @@
 # Development
 
-Use the Node version declared in [package.json](../../package.json), with npm and the committed lockfile. The supported Chrome floor is declared in [manifest.json](../../manifest.json). The application uses TypeScript and native DOM views; the [build script](../../scripts/build.mjs) bundles the worker, options page and popup independently.
+Use the Node version declared in [package.json](../../package.json), with npm and the committed lockfile. The supported Chrome floor is declared in [manifest.json](../../manifest.json). The application uses TypeScript and native DOM views; the [build script](../../scripts/build.mjs) bundles the worker, options page and popup independently. Tailwind runs during the build to expand the utilities applied by each page’s stylesheet. The popup and settings page each load one local, minified CSS file.
 
 ## Set up and check a build
 

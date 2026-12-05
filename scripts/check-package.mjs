@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve, relative, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createScanner, SyntaxKind } from 'typescript/unstable/ast';
+import { parseSync } from 'rolldown/utils';
 
 function fail(kind, detail) { throw new Error(`${kind}: ${detail}`); }
 function files(root, folder = '') {
@@ -12,24 +12,33 @@ function files(root, folder = '') {
   }).sort();
 }
 function read(root, name) { return readFileSync(resolve(root, name), 'utf8'); }
-// TypeScript 7 exposes its scanner under the pinned unstable AST entry point.
-// Token scanning also catches type-only dependencies that esbuild intentionally erases.
-function tokens(text) {
-  const scanner = createScanner(true, undefined, text), result = [];
-  for (let kind = scanner.scan(); kind !== SyntaxKind.EndOfFile; kind = scanner.scan()) {
-    result.push({ kind, text: scanner.getTokenValue() || scanner.getTokenText() });
-  }
-  return result;
-}
-function dependencies(items) {
-  return items.flatMap((token, index) => {
-    if (token.text === 'from' && items[index + 1]?.kind === SyntaxKind.StringLiteral) return [items[index + 1].text];
-    if (token.text === 'import' || token.text === 'require') {
-      const next = items[index + 1]?.text === '(' ? items[index + 2] : items[index + 1];
-      if (next?.kind === SyntaxKind.StringLiteral) return [next.text];
+// Parse the original source, including type-only imports that esbuild erases.
+function inspectCode(root, name) {
+  const { program, errors } = parseSync(name, read(root, name), { astType: 'ts' });
+  if (errors.length) fail('code', `cannot parse ${name}: ${errors[0].message}`);
+  const references = new Set();
+  const imports = [];
+  function visit(node) {
+    if (!node || typeof node.type !== 'string') return;
+    if (node.type === 'Identifier') references.add(node.name);
+    if (node.type === 'Literal' && typeof node.value === 'string') references.add(node.value);
+    if (node.type === 'ImportExpression' || node.type === 'ImportDeclaration' || node.type === 'MetaProperty' && node.meta?.name === 'import') {
+      references.add('import');
     }
-    return [];
-  });
+    if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression', 'TSImportType'].includes(node.type)) {
+      if (typeof node.source?.value === 'string') imports.push(node.source.value);
+    } else if (node.type === 'TSExternalModuleReference') {
+      imports.push(node.expression.value);
+    } else if (node.type === 'CallExpression' && node.callee.name === 'require' && typeof node.arguments[0]?.value === 'string') {
+      imports.push(node.arguments[0].value);
+    }
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) child.forEach(visit);
+      else if (child && typeof child === 'object') visit(child);
+    }
+  }
+  visit(program);
+  return { references, imports };
 }
 function layer(name) { return name.split('/')[1]; }
 function checkDependency(name, target) {
@@ -44,9 +53,9 @@ function checkDependency(name, target) {
 export function checkSources(root) {
   for (const name of files(resolve(root, 'src')).filter((name) => /\.ts$/.test(name))) {
     const fullName = `src/${name}`;
-    const items = tokens(read(root, fullName));
-    if (['config', 'rules', 'planning', 'execution'].includes(layer(fullName)) && items.some((token) => ['chrome', 'browser'].includes(token.text))) fail('boundary', `${fullName} references browser globals`);
-    for (const specifier of dependencies(items)) {
+    const { references, imports } = inspectCode(root, fullName);
+    if (['config', 'rules', 'planning', 'execution'].includes(layer(fullName)) && (references.has('chrome') || references.has('browser'))) fail('boundary', `${fullName} references browser globals`);
+    for (const specifier of imports) {
       const target = specifier.startsWith('.') ? relative(root, resolve(root, dirname(fullName), specifier)) : specifier;
       if (['config', 'rules', 'planning', 'execution'].includes(layer(fullName)) && !specifier.startsWith('.')) fail('boundary', `${fullName} imports ${specifier}`);
       checkDependency(fullName, target);
@@ -67,8 +76,8 @@ function checkManifest(manifest) {
 function checkCode(root) {
   for (const name of ['background/index.js', 'options/index.js', 'popup/index.js']) {
     const forbidden = ['eval', 'Function', 'importScripts', 'fetch', 'XMLHttpRequest', 'WebSocket', 'Worker', 'SharedWorker', 'import'];
-    const items = tokens(read(root, `dist/${name}`));
-    if (dependencies(items).length || items.some((token) => forbidden.includes(token.text))) fail('code', `executable loading or network primitive in ${name}`);
+    const { references, imports } = inspectCode(root, `dist/${name}`);
+    if (imports.length || forbidden.some(reference => references.has(reference))) fail('code', `executable loading or network primitive in ${name}`);
   }
   for (const page of ['options', 'popup']) {
   const html = read(root, `dist/${page}/index.html`);

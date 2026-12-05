@@ -24,7 +24,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, headed = false) {
     const popup=await context.newPage(); await popup.setViewportSize({width:360,height:650}); await popup.goto(`chrome-extension://${extensionId}/popup/index.html`);
     await options.evaluate(id=>chrome.tabs.update(id,{active:true}),tabId);
     await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible();
-    await expect(popup.getByRole('checkbox',{name:'Protect this tab'})).toBeEnabled();
+    await expect(popup.getByRole('checkbox',{name:'Allow duplicates'})).toBeEnabled();
     await run({context,options,popup,worker,extensionId,target,tabId});
   } finally { await context.close(); await rm(profile,{recursive:true,force:true}); }
 }
@@ -33,31 +33,59 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
 }
 test('popup page prepares manual protection while paused, toggles global processing and preserves private rule draft', async ({},info) => fixture(async f => {
   const {popup,options,tabId}=f;
+  await popup.getByLabel('About tab protection').click();
   await expect(popup.getByText(/Unsaved edits are not automatically detected/)).toBeVisible();
-  await popup.getByRole('checkbox',{name:'Protect this tab'}).click();
-  await expect(popup.getByRole('checkbox',{name:'Protect this tab'})).toBeChecked();
+  await popup.getByLabel('About tab protection').click();
+  await popup.getByRole('checkbox',{name:'Allow duplicates'}).click();
+  await expect(popup.getByRole('checkbox',{name:'Allow duplicates'})).toBeChecked();
   expect(await options.evaluate(async()=> ((await chrome.storage.local.get('chromeReHomeConfig')).chromeReHomeConfig as Config | undefined)?.enabled ?? false)).toBe(false);
-  expect(await options.evaluate(async()=> ((await chrome.storage.session.get('chromeReHomeProtections')).chromeReHomeProtections as ProtectionValue).tabs)).toEqual([{tabId,incognito:false}]);
-  await expect.poll(()=>options.evaluate(async tabId=>({text:await chrome.action.getBadgeText({tabId}),title:await chrome.action.getTitle({tabId})}),tabId)).toEqual({text:'🔒',title:'ChromeReHome — tab protected'});
+  expect(await options.evaluate(async()=> ((await chrome.storage.session.get('chromeReHomeProtections')).chromeReHomeProtections as ProtectionValue).tabs)).toEqual([{tabId,incognito:false,only:'allowDuplicates'}]);
+  await expect.poll(()=>options.evaluate(async tabId=>({text:await chrome.action.getBadgeText({tabId}),title:await chrome.action.getTitle({tabId})}),tabId)).toEqual({text:'🔒',title:'ChromeReHome — allow duplicates'});
   await screenshot(popup,info,'paused-protected');
-  await options.getByRole('button',{name:'Add grouping rule',exact:true}).click();
+  await options.getByRole('button',{name:'Add rule',exact:true}).click();
   const draft=options.getByRole('group',{name:'Grouping rule 1',exact:true});
-  await draft.getByLabel(/pattern$/i).fill('https://draft.test/*'); await draft.getByLabel(/group name$/i).fill('Private unsaved draft');
-  await popup.getByRole('button',{name:'Resume',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Active',exact:true})).toBeVisible();
+  await draft.getByLabel(/Applies to$/i).fill('https://draft.test/?invalid'); await draft.getByLabel(/group name$/i).fill('Private unsaved draft');
+  await popup.getByRole('switch',{name:'Processing',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Active',exact:true})).toBeVisible();
   await screenshot(popup,info,'active');
   await expect(draft.getByLabel(/group name$/i)).toHaveValue('Private unsaved draft');
   expect(await options.evaluate(async()=> ((await chrome.storage.local.get('chromeReHomeConfig')).chromeReHomeConfig as Config).groupingRules)).toEqual([]);
-  await popup.getByRole('button',{name:'Pause',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible();
-  await popup.getByRole('checkbox',{name:'Protect this tab'}).click(); await expect(popup.getByRole('checkbox',{name:'Protect this tab'})).not.toBeChecked();
+  await popup.getByRole('switch',{name:'Processing',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible();
+  await popup.getByRole('checkbox',{name:'Allow duplicates'}).click(); await expect(popup.getByRole('checkbox',{name:'Allow duplicates'})).not.toBeChecked();
   await expect.poll(()=>options.evaluate(async tabId=>({text:await chrome.action.getBadgeText({tabId}),title:await chrome.action.getTitle({tabId})}),tabId)).toEqual({text:'',title:'ChromeReHome'});
   await popup.evaluate(()=>{document.documentElement.style.fontSize='28px';});
-  await popup.getByRole('button',{name:'Pause',exact:true}).focus();
-  await popup.keyboard.press('Tab'); await expect(popup.getByRole('button',{name:'Resume',exact:true})).toBeFocused();
-  await popup.keyboard.press('Shift+Tab'); await expect(popup.getByRole('button',{name:'Pause',exact:true})).toBeFocused();
-  expect(await popup.getByRole('button',{name:'Pause',exact:true}).evaluate(element=>getComputedStyle(element).outlineStyle)).toBe('solid');
+  await popup.getByRole('switch',{name:'Processing',exact:true}).focus();
+  await popup.keyboard.press('Tab'); await expect(popup.getByRole('switch',{name:'Auto-grouping tabs',exact:true})).toBeFocused();
+  await popup.keyboard.press('Shift+Tab'); await expect(popup.getByRole('switch',{name:'Processing',exact:true})).toBeFocused();
+  expect(await popup.getByRole('switch',{name:'Processing',exact:true}).evaluate(element=>getComputedStyle(element).outlineStyle)).toBe('solid');
   expect(await popup.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await screenshot(popup,info,'enlarged-keyboard');
 }));
+test('the three popup switches share feature choices with Settings while processing is paused', async () => fixture(async ({popup,options}) => {
+  const processing = popup.getByRole('switch', {name:'Processing', exact:true});
+  const grouping = popup.getByRole('switch', {name:'Auto-grouping tabs'});
+  const deduplication = popup.getByRole('switch', {name:'Tab de-duplication'});
+  await expect(popup.getByRole('switch')).toHaveCount(3);
+  await expect(processing).not.toBeChecked();
+  await grouping.click();
+  await expect(options.getByRole('switch', {name:'Auto-grouping tabs'})).not.toBeChecked();
+  await options.getByRole('switch', {name:'Tab de-duplication'}).click();
+  await expect(deduplication).not.toBeChecked();
+  await expect(processing).not.toBeChecked();
+  await processing.click();
+  await expect(popup.getByRole('heading', {name:'Both features are off'})).toBeVisible();
+  await expect(processing).toBeChecked();
+  await deduplication.click();
+  await expect(popup.getByRole('heading', {name:'Active', exact:true})).toBeVisible();
+  await expect(options.getByRole('switch', {name:'Tab de-duplication'})).toBeChecked();
+  await expect(grouping).not.toBeChecked();
+  await processing.click();
+  await expect(popup.getByRole('heading', {name:'Paused', exact:true})).toBeVisible();
+  await popup.reload();
+  await expect(popup.getByRole('heading', {name:'Paused', exact:true})).toBeVisible();
+  await expect(deduplication).toBeChecked();
+  await expect(grouping).not.toBeChecked();
+}));
+
 test('popup Pause prevents future grouping and closure; Resume admits only fresh navigation and preserves rules',async({},info)=>fixture(async f=>{
   const {popup,options,context}=f;
   const duplicateUrl='https://controls.test/target';
@@ -81,7 +109,7 @@ test('popup Pause prevents future grouping and closure; Resume admits only fresh
   const initialIncoming=await context.newPage(); await initialIncoming.goto(duplicateUrl);
   const initialIds=await matchingIds(); expect(initialIds).toHaveLength(2);
   const anchorGroup=(await tabs()).find(tab=>tab.id===initialIds[0])!.groupId;
-  await popup.getByRole('button',{name:'Resume',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Active',exact:true})).toBeVisible();
+  await popup.getByRole('switch',{name:'Processing',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Active',exact:true})).toBeVisible();
   expect(await matchingIds()).toEqual(initialIds); // Resume cannot replay the paused duplicate opportunity.
 
   const active=await beforeIncoming('active-before');
@@ -99,7 +127,7 @@ test('popup Pause prevents future grouping and closure; Resume admits only fresh
 
   const grouped=await context.newPage(); await grouped.goto('https://controls.test/group-only');
   await expect.poll(async()=> (await tabs()).find(tab=>tab.url===grouped.url())?.groupId ?? -1).toBeGreaterThanOrEqual(0);
-  await popup.getByRole('button',{name:'Pause',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible();
+  await popup.getByRole('switch',{name:'Processing',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible();
   const untouched=await context.newPage(); await untouched.goto('https://controls.test/group-paused');
   expect((await tabs()).find(tab=>tab.url===untouched.url())!.groupId).toBe(-1);
   const paused=await beforeIncoming('paused-before');
@@ -109,7 +137,7 @@ test('popup Pause prevents future grouping and closure; Resume admits only fresh
   expect(await matchingIds()).toEqual(pausedIds);
   expect(await ids()).toEqual(beforePaused);
   expect((await tabs()).find(tab=>tab.id===paused.id)!.groupId).toBe(-1);
-  await popup.getByRole('button',{name:'Resume',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Active',exact:true})).toBeVisible();
+  await popup.getByRole('switch',{name:'Processing',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Active',exact:true})).toBeVisible();
   expect(await matchingIds()).toEqual(pausedIds);
   expect(await ids()).toEqual(beforePaused);
 
@@ -125,18 +153,18 @@ test('popup Pause prevents future grouping and closure; Resume admits only fresh
   expect(await matchingIds()).toEqual([resumed.id]);
   const expectedRemoved=[...initialIds,...pausedIds].sort((a,b)=>a-b);
   await expect.poll(()=>options.evaluate(()=>(globalThis as unknown as {closureRemoved:number[]}).closureRemoved.slice().sort((a,b)=>a-b))).toEqual(expectedRemoved);
-  await popup.getByRole('button',{name:'Pause',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible();
-  expect(await options.evaluate(async()=> (await chrome.storage.local.get('chromeReHomeConfig')).chromeReHomeConfig)).toEqual({schemaVersion:4,enabled:false,groupingRules:rules,duplicateRules:[]});
+  await popup.getByRole('switch',{name:'Processing',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible();
+  expect(await options.evaluate(async()=> (await chrome.storage.local.get('chromeReHomeConfig')).chromeReHomeConfig)).toEqual({schemaVersion:5,enabled:false,groupingEnabled:true,deduplicationEnabled:true,groupingRules:rules.map((rule,index)=>({...rule,id:'group-'+(index+1)})),duplicateRules:[]});
   await info.attach('popup-closure-cycle',{body:JSON.stringify({initialIds,activeIncomingId:active.id,pausedIds,resumedIncomingId:resumed.id,removedTabIds:expectedRemoved,activeHistoryBefore:active.before,resumedHistoryBefore:resumed.before,finalIds:await ids()}),contentType:'application/json'});
 }));
 test('popup reflects invalid protection and configuration state through read-only hints without overwriting data',async({},info)=>fixture(async({popup,options})=>{
   const corrupt={version:99,tabs:[]};
   await options.evaluate(value=>chrome.storage.session.set({chromeReHomeProtections:value}),corrupt);
   await expect(popup.getByRole('heading',{name:'Processing unavailable',exact:true})).toBeVisible();
-  await expect(popup.getByRole('button',{name:'Pause',exact:true})).toBeEnabled(); await expect(popup.getByRole('button',{name:'Resume',exact:true})).toBeDisabled();
+  await expect(popup.getByRole('button',{name:'Pause processing'})).toBeEnabled(); await expect(popup.getByRole('switch',{name:'Processing',exact:true})).toBeDisabled();
   await screenshot(popup,info,'unavailable');
   await options.evaluate(()=>chrome.storage.local.set({chromeReHomeConfig:{schemaVersion:99,enabled:true}}));
-  await popup.getByRole('button',{name:'Pause',exact:true}).click();
+  await popup.getByRole('button',{name:'Pause processing'}).click();
   await expect(popup.getByRole('heading',{name:'Processing unavailable',exact:true})).toBeVisible();
   expect(await options.evaluate(async()=> (await chrome.storage.local.get('chromeReHomeConfig')).chromeReHomeConfig)).toEqual({schemaVersion:99,enabled:true});
   expect(await options.evaluate(async()=> (await chrome.storage.session.get('chromeReHomeProtections')).chromeReHomeProtections)).toEqual(corrupt);
@@ -152,10 +180,10 @@ test('failed production journal write emits blocked popup status even without a 
   await worker.evaluate(()=> {const original=chrome.storage.session.set.bind(chrome.storage.session); chrome.storage.session.set=async values=>{if(Object.hasOwn(values,'chromeReHomeReplacementJournal'))throw Error('test journal failure');await original(values);};});
   await target.goto('https://controls.test/journal-failure');
   await expect(popup.getByRole('heading',{name:'Recovery blocked',exact:true})).toBeVisible();
-  await expect(popup.getByRole('button',{name:'Resume',exact:true})).toBeDisabled(); await expect(popup.getByRole('checkbox',{name:'Protect this tab'})).toBeDisabled();
+  await expect(popup.getByRole('switch',{name:'Processing',exact:true})).toBeDisabled(); await expect(popup.getByRole('checkbox',{name:'Allow duplicates'})).toBeDisabled();
   await expect.poll(()=>popup.evaluate(()=> (globalThis as unknown as {journalSignals:{keys:string[];phase:string}[]}).journalSignals.some(signal=>signal.phase==='blocked'&&JSON.stringify(signal.keys)==='["kind"]'))).toBe(true);
   await screenshot(popup,info,'blocked');
-  await popup.getByRole('button',{name:'Pause',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Recovery blocked',exact:true})).toBeVisible();
+  await popup.getByRole('button',{name:'Pause processing'}).click(); await expect(popup.getByRole('heading',{name:'Recovery blocked',exact:true})).toBeVisible();
   expect(await options.evaluate(async()=> ((await chrome.storage.local.get('chromeReHomeConfig')).chromeReHomeConfig as Config).enabled)).toBe(false);
   expect(await options.evaluate(async()=> (await chrome.storage.session.get('chromeReHomeReplacementJournal')).chromeReHomeReplacementJournal)).toBeUndefined();
 }));
@@ -163,14 +191,15 @@ test('unavailable current document read disables protection while global Pause a
   // Chromium can expose valid about:blank and chrome:// frames. Inject the actual
   // API read failure instead of assuming an unsupported scheme has no document.
   await worker.evaluate(id=>{const original=chrome.webNavigation.getFrame.bind(chrome.webNavigation);chrome.webNavigation.getFrame=async details=>{if(details.tabId===id)throw Error('test target document unavailable');return original(details);};},tabId);
+  await popup.getByRole('switch',{name:'Processing',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Active',exact:true})).toBeVisible();
   await target.goto('about:blank');
   await popup.getByRole('button',{name:'Refresh status',exact:true}).click();
-  await expect(popup.getByRole('checkbox',{name:'Protect this tab'})).toBeDisabled();
-  await expect(popup.getByRole('button',{name:'Pause',exact:true})).toBeEnabled(); await target.close();
-  await popup.getByRole('button',{name:'Pause',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible();
+  await expect(popup.getByRole('checkbox',{name:'Allow duplicates'})).toBeDisabled();
+  await expect(popup.getByRole('switch',{name:'Processing',exact:true})).toBeEnabled(); await target.close();
+  await popup.getByRole('switch',{name:'Processing',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible();
   const before=context.pages().length; await popup.getByRole('button',{name:'Open settings',exact:true}).click();
   await expect.poll(()=>context.pages().length).toBeGreaterThanOrEqual(before);
-  await expect(options.getByRole('heading',{name:'ChromeReHome installed'})).toBeVisible();
+  await expect(options.getByRole('heading',{name:'ChromeReHome / Settings'})).toBeVisible();
 }));
 
 test('actual action popup uses the actual selected web tab and owned-profile incognito access', { tag: '@headed' },async({},info)=>fixture(async f=>{
@@ -183,17 +212,17 @@ test('actual action popup uses the actual selected web tab and owned-profile inc
   await expect.poll(action.heading).toBe('Paused'); await expect.poll(action.enabled).toBe(true);
   expect(await action.evaluate('document.documentElement.clientWidth')).toBe(360);
   expect(await action.evaluate('document.documentElement.scrollWidth > innerWidth')).toBe(false);
-  await action.click('#protect'); await expect.poll(action.checked).toBe(true);
+  await action.click('#allow-duplicates'); await expect.poll(action.checked).toBe(true);
   await expect.poll(action.heading).toBe('Paused'); await action.screenshot(info,'native-action-paused-protected');
-  await action.click('#resume'); await expect.poll(action.heading).toBe('Active'); await action.screenshot(info,'native-action-active');
+  await action.click('#processing'); await expect.poll(action.heading).toBe('Active'); await action.screenshot(info,'native-action-active');
   // Enlarge the actual action target, then use real CDP keyboard input in it.
   await action.evaluate('document.documentElement.style.fontSize="28px"');
   expect(await action.evaluate('getComputedStyle(document.body).fontSize')).toBe('28px');
   expect(await action.evaluate('document.documentElement.clientWidth')).toBe(360);
   expect(await action.evaluate('document.documentElement.scrollWidth > innerWidth')).toBe(false);
-  await action.evaluate('document.querySelector("#pause").focus()');
-  await action.press('Tab'); await expect.poll(()=>action.evaluate('document.activeElement.id')).toBe('protect'); // Resume is disabled while active.
-  await action.press('Tab',true); await expect.poll(()=>action.evaluate('document.activeElement.id')).toBe('pause');
+  await action.evaluate('document.querySelector("#processing").focus()');
+  await action.press('Tab'); await expect.poll(()=>action.evaluate('document.activeElement.id')).toBe('groupingEnabled');
+  await action.press('Tab',true); await expect.poll(()=>action.evaluate('document.activeElement.id')).toBe('processing');
   expect(await action.evaluate('getComputedStyle(document.activeElement).outlineStyle')).toBe('solid');
   await action.screenshot(info,'native-action-enlarged-keyboard-active');
   await action.evaluate(`(() => {
@@ -205,16 +234,17 @@ test('actual action popup uses the actual selected web tab and owned-profile inc
   await action.press('Enter');
   await info.attach('native-pause-enter-events',{body:JSON.stringify(await action.evaluate('window.nativeKeyboardTrace')),contentType:'application/json'});
   await expect.poll(action.heading).toBe('Paused');
-  expect(await action.evaluate('window.nativeKeyboardTrace.some(event=>event.type==="keypress"&&event.key==="Enter"&&event.trusted&&event.targetId==="pause")')).toBe(true);
-  expect(await action.evaluate('window.nativeKeyboardTrace.some(event=>event.type==="click"&&event.trusted&&event.targetId==="pause")')).toBe(true);
-  await action.evaluate('document.querySelector("#pause").focus()');
-  await action.press('Tab'); await expect.poll(()=>action.evaluate('document.activeElement.id')).toBe('resume');
+  expect(await action.evaluate('window.nativeKeyboardTrace.some(event=>event.type==="keypress"&&event.key==="Enter"&&event.trusted&&event.targetId==="processing")')).toBe(true);
+  expect(await action.evaluate('window.nativeKeyboardTrace.some(event=>event.type==="click"&&event.trusted&&event.targetId==="processing")')).toBe(true);
+  await action.evaluate('document.querySelector("#processing").focus()');
+  await action.press('Tab'); await expect.poll(()=>action.evaluate('document.activeElement.id')).toBe('groupingEnabled');
+  await action.press('Tab',true); await expect.poll(()=>action.evaluate('document.activeElement.id')).toBe('processing');
   expect(await action.evaluate('getComputedStyle(document.activeElement).outlineStyle')).toBe('solid');
   expect(await action.evaluate('document.documentElement.scrollWidth > innerWidth')).toBe(false);
   await action.screenshot(info,'native-action-enlarged-keyboard-paused');
   await action.press('Enter'); await expect.poll(action.heading).toBe('Active');
-  expect(await action.evaluate('window.nativeKeyboardTrace.some(event=>event.type==="keypress"&&event.key==="Enter"&&event.trusted&&event.targetId==="resume")')).toBe(true);
-  expect(await action.evaluate('window.nativeKeyboardTrace.some(event=>event.type==="click"&&event.trusted&&event.targetId==="resume")')).toBe(true);
+  expect(await action.evaluate('window.nativeKeyboardTrace.some(event=>event.type==="keypress"&&event.key==="Enter"&&event.trusted&&event.targetId==="processing")')).toBe(true);
+  expect(await action.evaluate('window.nativeKeyboardTrace.some(event=>event.type==="click"&&event.trusted&&event.targetId==="processing")')).toBe(true);
   await info.attach('native-keyboard-events',{body:JSON.stringify(await action.evaluate('window.nativeKeyboardTrace')),contentType:'application/json'});
   await action.close();
   const extensions=await context.newPage(); await extensions.goto('chrome://extensions/?id='+extensionId);
@@ -231,7 +261,7 @@ test('actual action popup uses the actual selected web tab and owned-profile inc
   expect(await reconnected.evaluate(async()=> (await chrome.storage.session.get('chromeReHomeProtections')).chromeReHomeProtections)).toBeUndefined();
   await reconnected.evaluate(async id=>{await chrome.tabs.update(id,{active:true});await chrome.action.openPopup({windowId:(await chrome.tabs.get(id)).windowId});},tabId);
   const normalAgain=await attachActionPopup(context,`chrome-extension://${extensionId}/popup/index.html`);
-  await expect.poll(normalAgain.enabled).toBe(true); await normalAgain.click('#protect'); await expect.poll(normalAgain.checked).toBe(true); await expect.poll(normalAgain.heading).toBe('Active'); await normalAgain.close();
+  await expect.poll(normalAgain.enabled).toBe(true); await normalAgain.click('#allow-duplicates'); await expect.poll(normalAgain.checked).toBe(true); await expect.poll(normalAgain.heading).toBe('Active'); await normalAgain.close();
   const privateWindow=await reconnected.evaluate(()=>chrome.windows.create({incognito:true,url:'https://controls.test/private',focused:true}));
   expect(privateWindow?.incognito).toBe(true);
   const privateTab=privateWindow!.tabs![0]!;
@@ -241,10 +271,10 @@ test('actual action popup uses the actual selected web tab and owned-profile inc
   const recentIds = 'Array.from(document.querySelectorAll("[data-recent-tab-id]"), button => Number(button.dataset.recentTabId))';
   await expect.poll(() => privateAction.evaluate<number[]>(recentIds)).toContain(privateTab.id!);
   expect(await privateAction.evaluate<number[]>(recentIds)).not.toContain(tabId);
-  await privateAction.click('#protect'); await expect.poll(privateAction.checked).toBe(true); await expect.poll(privateAction.heading).toBe('Active');
+  await privateAction.click('#allow-duplicates'); await expect.poll(privateAction.checked).toBe(true); await expect.poll(privateAction.heading).toBe('Active');
   const protectedTabs=await reconnected.evaluate(async()=> ((await chrome.storage.session.get('chromeReHomeProtections')).chromeReHomeProtections as ProtectionValue).tabs);
-  expect(protectedTabs).toContainEqual({tabId,incognito:false}); expect(protectedTabs).toContainEqual({tabId:privateTab.id!,incognito:true});
-  await privateAction.click('#pause'); await expect.poll(privateAction.heading).toBe('Paused');
+  expect(protectedTabs).toContainEqual({tabId,incognito:false,only:'allowDuplicates'}); expect(protectedTabs).toContainEqual({tabId:privateTab.id!,incognito:true,only:'allowDuplicates'});
+  await privateAction.click('#processing'); await expect.poll(privateAction.heading).toBe('Paused');
   await privateAction.screenshot(info,'native-action-incognito');
   await privateAction.close();
   await reconnected.evaluate(async id => {
@@ -262,7 +292,7 @@ test('actual action popup uses the actual selected web tab and owned-profile inc
 
 test('open popup reconnects after real worker restart, preserves session protection and exposes quarantined journal without reset',async({},info)=>fixture(async f=>{
   const {popup,options,context,extensionId,tabId}=f;
-  await popup.getByRole('checkbox',{name:'Protect this tab'}).click(); await expect(popup.getByRole('checkbox',{name:'Protect this tab'})).toBeChecked();
+  await popup.getByRole('checkbox',{name:'Allow duplicates'}).click(); await expect(popup.getByRole('checkbox',{name:'Allow duplicates'})).toBeChecked();
   const cdp=await context.newCDPSession(options);
   type Version={versionId:string;scriptURL:string;runningStatus:string}; const versions=new Map<string,Version>();
   cdp.on('ServiceWorker.workerVersionUpdated',({versions:changed}:{versions:Version[]})=>{for(const v of changed)versions.set(v.versionId,v);});
@@ -274,13 +304,13 @@ test('open popup reconnects after real worker restart, preserves session protect
   }
   try {
     await stop(); await popup.getByRole('button',{name:'Refresh status',exact:true}).click();
-    await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible(); await expect(popup.getByRole('checkbox',{name:'Protect this tab'})).toBeChecked();
-    expect(await options.evaluate(async()=> ((await chrome.storage.session.get('chromeReHomeProtections')).chromeReHomeProtections as ProtectionValue).tabs)).toEqual([{tabId,incognito:false}]);
+    await expect(popup.getByRole('heading',{name:'Paused',exact:true})).toBeVisible(); await expect(popup.getByRole('checkbox',{name:'Allow duplicates'})).toBeChecked();
+    expect(await options.evaluate(async()=> ((await chrome.storage.session.get('chromeReHomeProtections')).chromeReHomeProtections as ProtectionValue).tabs)).toEqual([{tabId,incognito:false,only:'allowDuplicates'}]);
     const corrupt={version:99,privateEvidence:'test-only preserved journal'};
     await options.evaluate(value=>chrome.storage.session.set({chromeReHomeReplacementJournal:value}),corrupt);
     await stop(); await popup.getByRole('button',{name:'Refresh status',exact:true}).click();
     await expect(popup.getByRole('heading',{name:'Recovery blocked',exact:true})).toBeVisible();
-    await popup.getByRole('button',{name:'Pause',exact:true}).click(); await expect(popup.getByRole('heading',{name:'Recovery blocked',exact:true})).toBeVisible();
+    await popup.getByRole('button',{name:'Pause processing'}).click(); await expect(popup.getByRole('heading',{name:'Recovery blocked',exact:true})).toBeVisible();
     expect(await options.evaluate(async()=> (await chrome.storage.session.get('chromeReHomeReplacementJournal')).chromeReHomeReplacementJournal)).toEqual(corrupt);
     await screenshot(popup,info,'quarantined-journal');
   } finally {await cdp.detach();}

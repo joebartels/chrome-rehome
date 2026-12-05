@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { registerControlMessages } from '../../src/browser/control-messages';
 import { createControlClient } from '../../src/controls/client';
-const status = { version: { workerId: 'worker', revision: 1 }, phase: 'paused', savedEnabled: false } as const;
+const status = { version: { workerId: 'worker', revision: 1 }, phase: 'paused', features: {groupingEnabled:true,deduplicationEnabled:true}, savedEnabled: false } as const;
 test('only exact extension popup/options pages get async replies, using literal true for Chrome 120', async () => {
   let listener!: Parameters<typeof chrome.runtime.onMessage.addListener>[0];
   const runtime = { id: 'self', getURL: (path: string) => `chrome-extension://self/${path}`,

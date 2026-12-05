@@ -1,4 +1,4 @@
-import type { ProtectedIdentity } from './protections';
+import { isProtected, type ProtectedIdentity } from './protections';
 import type { PresentationIntent } from './presentation';
 import { selectCandidates, type CandidateNavigation, type CandidateTab, type DuplicateIdentity, type NavigationView, type PlacementSelection } from './candidates';
 import { planGroupDestination, type DestinationGroup } from './group-destination';
@@ -8,7 +8,7 @@ export type PlacementSnapshot = Readonly<{ tabs: readonly (CandidateTab & Readon
 export type PlacementDocument = Readonly<{
   tabId: number; documentId: string; url: string; documentLifecycle: string; frameType: string; parentFrameId: number; errorOccurred: boolean;
 }>;
-export type Participant = Readonly<{ tab: CandidateTab; identity: string; document?: PlacementDocument; navigation?: CandidateNavigation }>;
+export type Participant = Readonly<{ tab: CandidateTab; document?: PlacementDocument; navigation?: CandidateNavigation }>;
 export type PlacementDestination =
   | Readonly<{ kind: 'unchanged' }>
   | Readonly<{ kind: 'ungrouped'; windowId: number; afterTabId: number }>
@@ -55,12 +55,12 @@ function sameTab(a: CandidateTab, b: CandidateTab): boolean {
 }
 export function planReplacement(input: Readonly<{
   selection: PlacementSelection; view: NavigationView; snapshot: PlacementSnapshot; documents: readonly PlacementDocument[];
-  protectedTabs?: readonly ProtectedIdentity[]; identity: DuplicateIdentity; configRevision: number; groupTitle?: string; presentation?: PresentationIntent;
+  protectedTabs?: readonly ProtectedIdentity[]; deduplicationEnabled?: boolean; identity: DuplicateIdentity; configRevision: number; groupTitle?: string; presentation?: PresentationIntent;
 }>): ReplacementDecision {
   const skip = (reason: Extract<ReplacementDecision,{kind:'skip'}>['reason']): ReplacementDecision => Object.freeze({kind:'skip',reason});
   const {selection,view,snapshot,identity,documents,configRevision,groupTitle} = input;
   if (!Number.isSafeInteger(configRevision) || configRevision < 0 || !coherentSnapshot(snapshot)) return skip('invalid-input');
-  const checked = selectCandidates(selection.navigation,snapshot.tabs,view,identity,{allowNoDuplicates:true, protectedTabs: input.protectedTabs ?? []});
+  const checked = selectCandidates(selection.navigation,snapshot.tabs,view,identity,{allowNoDuplicates:true, protectedTabs: input.protectedTabs ?? [], deduplicationEnabled: input.deduplicationEnabled !== false});
   if (checked.kind === 'skip' || checked.kind !== selection.kind || checked.epoch !== selection.epoch || checked.revision !== selection.revision
     || !sameTab(checked.winner,selection.winner) || checked.duplicates.length !== selection.duplicates.length
     || checked.duplicates.some((tab,index) => !sameTab(tab,selection.duplicates[index]!))) return skip('state-changed');
@@ -70,7 +70,7 @@ export function planReplacement(input: Readonly<{
     anchor = checked.anchor;
     destination = anchor.groupId === -1 ? Object.freeze({kind:'ungrouped',windowId:anchor.windowId,afterTabId:anchor.id})
       : Object.freeze({kind:'existing',windowId:anchor.windowId,groupId:anchor.groupId,position:Object.freeze({afterTabId:anchor.id})});
-  } else if (groupTitle !== undefined) {
+  } else if (groupTitle !== undefined && !isProtected(checked.winner, input.protectedTabs ?? [], 'skipGrouping')) {
     const result = planGroupDestination({tabId:checked.winner.id,windowId:checked.winner.windowId,incognito:checked.winner.incognito,title:groupTitle},snapshot,{scope:'all-normal-windows'});
     if (result.kind === 'skip') return skip('state-changed');
     destination = result.destination.kind === 'new' ? Object.freeze({...result.destination})
@@ -82,9 +82,7 @@ export function planReplacement(input: Readonly<{
     const navigation = view.navigations.find(event => event.tabId === tab.id);
     const document = used ? documents.find(document => document.tabId === tab.id) : undefined;
     if (used && !validDocument(document,tab,navigation)) return;
-    const key = identity.identify({url:tab.url!,incognito:tab.incognito});
-    if (key === undefined) return;
-    return Object.freeze({tab:Object.freeze({...tab}),identity:key,...(document?{document:Object.freeze({...document})}:{}),...(navigation?{navigation:Object.freeze({...navigation})}:{})});
+    return Object.freeze({tab:Object.freeze({...tab}),...(document?{document:Object.freeze({...document})}:{}),...(navigation?{navigation:Object.freeze({...navigation})}:{})});
   }
   const winner = participant(checked.winner,true);
   const duplicates = checked.duplicates.map(tab => participant(tab,tab.id === anchor?.id));

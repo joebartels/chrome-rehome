@@ -1,187 +1,157 @@
 import type { createConfigRepository } from '../config/repository';
 import type { ConfigState } from '../config/schema';
-import { createOptionsController, type EditorState, type RulesWriter } from './controller';
-import { previewDraft, type EditorDraft, type DuplicatePreview } from './model';
-import { createRuleRow, type RuleList } from './rows';
+import type { createSettingsExceptions } from '../browser/settings-exceptions';
+import { createOptionsController, type EditorState, type EditWriter, type RuleList } from './controller';
+import { mountExceptions } from './exceptions-view';
+import { previewDraft, type DuplicatePreview } from './model';
+import { createRuleRow } from './rows';
 
-type OptionsView = { heading: string; message: string; severity: 'info' | 'error' };
-type TextElement = Pick<HTMLElement, 'textContent'>;
-type Elements = { heading: TextElement; message: TextElement & Pick<HTMLElement, 'dataset'>; editor?: HTMLElement };
+type Controller = ReturnType<typeof createOptionsController>;
+type Elements = { heading: Pick<HTMLElement, 'textContent'>; message: Pick<HTMLElement, 'textContent' | 'dataset'>; editor?: HTMLElement };
 
-export function createOptionsView(state: ConfigState): OptionsView {
+export function createOptionsView(state: ConfigState) {
+  const heading = 'ChromeReHome / Settings';
   if (state.kind === 'ready') {
-    return {
-      heading: 'ChromeReHome installed',
-      message: state.config.enabled
-        ? 'Automatic replacement is enabled. Older duplicate tabs may close after verified placement. Interrupted operations may pause processing until Chrome restarts.'
-        : 'Automatic replacement is disabled.',
-      severity: 'info',
-    };
+    const { enabled, groupingEnabled, deduplicationEnabled } = state.config;
+    let message: string;
+    if (!enabled) message = 'Auto-grouping and tab de-duplication are paused. Turn on Processing in the toolbar popup to resume.';
+    else if (!groupingEnabled && !deduplicationEnabled) message = 'Both features are off.';
+    else {
+      message = groupingEnabled && deduplicationEnabled ? 'Auto-grouping and tab de-duplication are on.'
+        : groupingEnabled ? 'Auto-grouping is on. Tab de-duplication is off.' : 'Auto-grouping is off. Tab de-duplication is on.';
+      if (deduplicationEnabled) message += ' Older duplicate tabs may close after verified placement.';
+      message += ' Interrupted operations may pause processing until Chrome restarts.';
+    }
+    return { heading, message, severity: 'info' };
   }
   const actions = {
     invalid: 'Stored configuration is invalid. Restore valid configuration using your configuration backup.',
     'future-version': 'Stored configuration requires a newer extension version. Update the extension to read it.',
     storage: 'Configuration storage is unavailable. Reload this page to try again.',
   };
-  return { heading: 'ChromeReHome installed', message: `${actions[state.reason]} Automatic replacement is unavailable.`, severity: 'error' };
+  return { heading, message: `${actions[state.reason]} Automatic processing is unavailable.`, severity: 'error' };
 }
 
-export function mountOptions(elements: Elements, config: ReturnType<typeof createConfigRepository>, writeRules?: RulesWriter) {
-  const controller = createOptionsController(config, writeRules);
-  const editor = elements.editor ? createEditorView(elements.editor, controller) : undefined;
-  function render(state: EditorState): void {
+export function mountOptions(elements: Elements, config: ReturnType<typeof createConfigRepository>, writeEdit?: EditWriter,
+  exceptions?: ReturnType<typeof createSettingsExceptions>) {
+  const controller = createOptionsController(config, writeEdit);
+  const editor = elements.editor && createEditorView(elements.editor, controller);
+  const disposeExceptions = elements.editor && exceptions && mountExceptions(elements.editor, exceptions);
+  function render(state: EditorState) {
     if (!state.saved) return;
     const view = createOptionsView(state.saved);
     elements.heading.textContent = view.heading;
     elements.message.textContent = view.message;
     elements.message.dataset.severity = view.severity;
+    editor?.render(state);
   }
-  const unsubscribe = controller.subscribe(render);
+  const detach = controller.subscribe(render);
   render(controller.getState());
-  return {
-    ready: controller.ready,
-    dispose(): void {
-      unsubscribe();
-      editor?.dispose();
-      controller.dispose();
-    },
-  };
+  return { ready: controller.ready, dispose() { detach(); editor?.dispose(); disposeExceptions?.(); controller.dispose(); } };
 }
 
-function createEditorView(root: HTMLElement, controller: ReturnType<typeof createOptionsController>) {
-  function text<K extends keyof HTMLElementTagNameMap>(tag: K, value: string, parent: HTMLElement, id?: string) {
-    const element = document.createElement(tag); element.textContent = value;
-    if (id) element.id = id;
-    parent.append(element); return element;
-  }
-  const toolbar = document.createElement('div'); toolbar.className = 'toolbar'; root.append(toolbar);
-  const save = text('button', 'Save settings', toolbar); save.type = 'button'; save.className = 'primary';
-  const reload = text('button', 'Reload saved settings', toolbar); reload.type = 'button';
-  const draftState = text('p', '', root, 'draft-state');
-  const actionMessage = text('p', '', root, 'editor-message'); actionMessage.setAttribute('aria-live', 'polite');
-  const form = document.createElement('div'); root.append(form);
-  text('p', 'Save writes all rules together and preserves the saved activation setting. Preview evaluates your draft even when automatic replacement is disabled.', form);
-  let nextId = 0;
-  type Row = ReturnType<typeof createRuleRow>;
-  const lists = new Map<RuleList, { rows: Row[]; container: HTMLElement; add: HTMLButtonElement; error: HTMLElement }>();
-
-  function rowFor(list: RuleList): Row {
-    const id = ++nextId;
-    return createRuleRow(list, id, (key, value) => {
-      controller.edit(draft => {
-        const index = lists.get(list)!.rows.findIndex(row => row.id === id);
-        const rule = draft[list][index];
-        if (rule) Object.assign(rule, { [key]: value });
-      });
-    }, action => {
-      if (controller.getState().busy) return;
-      const group = lists.get(list)!;
-      const index = group.rows.findIndex(row => row.id === id);
-      const target = action === 'up' ? index - 1 : index + 1;
+function mountList(root: HTMLElement, list: RuleList, controller: Controller) {
+  const container = root.querySelector<HTMLElement>(`#${list} .rules`)!;
+  const add = root.querySelector<HTMLButtonElement>(`#add-${list}`)!;
+  const feature = list === 'groupingRules' ? 'groupingEnabled' : 'deduplicationEnabled';
+  const toggle = root.querySelector<HTMLInputElement>(`#${feature}`)!;
+  const rows = new Map<string, ReturnType<typeof createRuleRow>>();
+  add.addEventListener('click', () => { rows.get(controller.addRow(list))?.focus(); });
+  toggle.addEventListener('change', () => { void controller.setFeature(feature, toggle.checked); });
+  function rowFor(id: string) {
+    return createRuleRow(list, id, controller, async action => {
+      const before = controller.getState().draft?.[list];
+      const index = before?.findIndex(row => row.id === id) ?? -1;
       if (action === 'delete') {
-        const [removed] = group.rows.splice(index, 1); removed?.node.remove();
-        controller.edit(draft => { draft[list].splice(index, 1); });
-        const nearest = group.rows[Math.min(index, group.rows.length - 1)];
-        if (nearest) nearest.focus(); else group.add.focus();
-      } else if (target >= 0 && target < group.rows.length) {
-        const [row] = group.rows.splice(index, 1); group.rows.splice(target, 0, row!);
-        controller.edit(draft => {
-          const values = draft[list] as (EditorDraft[RuleList][number])[];
-          const [rule] = values.splice(index, 1); values.splice(target, 0, rule!);
-        });
-        row!.focus(action);
+        await controller.removeRow(list, id);
+        const current = controller.getState().draft?.[list] ?? [];
+        const next = current[Math.min(index, current.length - 1)];
+        if (next) rows.get(next.id)?.focus(); else add.focus();
+      } else {
+        await controller.moveRow(list, id, action === 'up' ? -1 : 1);
+        rows.get(id)?.focus(action);
       }
     });
   }
-  for (const [list, heading, description, addTitle] of [
-    ['groupingRules', 'Grouping rules', 'Grouping rules apply when no duplicate tab is already open. An existing duplicate keeps its group and window. Otherwise, the first enabled matching rule chooses the group title and reuses an existing group across windows. Foreground opens follow the tab to its destination; background opens stay in the background. Use an HTTP(S) URL or *:// for either scheme, with * wildcards in the hostname or path. Other pattern syntax is literal. Query and fragment are ignored when matching; do not include ? or # in a pattern. Up to 100 rules.', 'Add grouping rule'],
-    ['duplicateRules', 'Duplicate policies', 'Optional: decide when slightly different URLs count as the same page. Leave empty for strict comparison. For example, origin https://example.com with ignored name utm_source treats links differing only by that tracking value as duplicates. Each origin has one policy; order has no precedence. Disabling a policy restores strict comparison. Up to 100 rules.', 'Add duplicate rule'],
-  ] as const) {
-    const section = document.createElement('section'); form.append(section);
-    text('h2', heading, section); text('p', description, section);
-    const error = text('p', '', section); error.className = 'error';
-    const container = document.createElement('div'); section.append(container);
-    const add = text('button', addTitle, section); add.type = 'button';
-    lists.set(list, { rows: [], container, add, error });
-    add.addEventListener('click', () => {
-      if (controller.getState().busy || (controller.getState().draft?.[list].length ?? 100) >= 100) return;
-      controller.edit(draft => {
-        if (list === 'groupingRules') draft.groupingRules.push({ enabled: true, pattern: '', group: '' });
-        else draft.duplicateRules.push({ enabled: true, origin: '', ignoredQueryNames: '', ignoreFragment: false, ignoreTrailingSlash: false, sortQueryParameters: false });
-      });
-      lists.get(list)!.rows.at(-1)?.focus();
+  return (state: EditorState) => {
+    const rules = state.draft?.[list] ?? [];
+    toggle.checked = state.draft?.[feature] === true;
+    toggle.disabled = state.saved?.kind !== 'ready';
+    add.disabled = rules.length >= 100 || state.saved?.kind !== 'ready';
+    const valid = new Set(rules.map(item => item.id));
+    for (const [id, row] of rows) if (!valid.has(id)) { row.node.remove(); rows.delete(id); }
+    rules.forEach((rule, index) => {
+      let row = rows.get(rule.id);
+      if (!row) { row = rowFor(rule.id); rows.set(rule.id, row); }
+      if (container.children[index] !== row.node) container.insertBefore(row.node, container.children[index] ?? null);
+      const errors = state.validation?.kind === 'invalid'
+        ? state.validation.errors.filter(e => e.list === list && e.ruleIndex === index) : [];
+      row.update(rule, index, rules.length, errors, state.conflictRow?.list === list && state.conflictRow.id === rule.id);
     });
-  }
-  const preview = document.createElement('section'); form.append(preview);
-  text('h2', 'Matching preview', preview);
-  text('p', 'Paste a URL to test which grouping rule matches. Add a second URL to check whether both count as duplicates. Preview uses your draft without changing tabs or saved settings. During real navigation, an existing duplicate keeps its group and window ahead of the rule shown here. Without a duplicate, a matching named group can be reused across windows. Foreground opens follow the destination; background opens preserve your current selection. Duplicate comparison assumes the same normal browsing context.', preview);
-  function previewInput(title: string, id: string) {
-    const label = document.createElement('label'); label.className = 'field'; label.htmlFor = id;
-    text('span', title, label);
-    const input = document.createElement('input'); input.id = id; input.type = 'text'; input.autocomplete = 'off'; input.spellcheck = false;
-    label.append(input); preview.append(label); return input;
-  }
-  const url = previewInput('URL to preview', 'preview-url');
-  const compare = previewInput('Compare with URL', 'preview-compare-url');
-  const results = document.createElement('div'); results.className = 'preview-results'; results.setAttribute('aria-live', 'polite'); preview.append(results);
-  const grouping = text('p', '', results, 'preview-grouping');
-  const left = text('p', '', results, 'preview-duplicate-left');
-  const right = text('p', '', results, 'preview-duplicate-right');
-  const comparison = text('p', '', results, 'preview-comparison');
-  function describeDuplicate(value: DuplicatePreview): string {
+  };
+}
+
+function mountPreview(root: HTMLElement, controller: Controller) {
+  const preview = root.querySelector<HTMLDetailsElement>('.preview')!;
+  const url = root.querySelector<HTMLInputElement>('#preview-url')!;
+  const compare = root.querySelector<HTMLInputElement>('#preview-compare-url')!;
+  const result = (id: string) => root.querySelector<HTMLElement>(`#preview-${id}`)!;
+  const grouping = result('grouping'), left = result('duplicate-left'), right = result('duplicate-right'), comparison = result('comparison');
+  const explanation = result('explanation');
+  function describe(value: DuplicatePreview): string {
     switch (value.kind) {
-      case 'policy': return `Duplicate rule ${value.ruleIndex + 1}: ${value.origin}`;
+      case 'allowed': return `Policy ${value.ruleIndex + 1} allows duplicates: ${value.match}`;
+      case 'policy': return `Duplicate rule ${value.ruleIndex + 1}: ${value.match}`;
       case 'conservative': return 'Conservative duplicate comparison';
-      case 'empty': return 'Enter a URL for duplicate comparison';
+      case 'empty': return '';
       case 'invalid': return 'Invalid or unsupported duplicate URL';
+      case 'disabled': return 'Tab de-duplication is off';
     }
   }
-  function renderPreview(state: EditorState): void {
-    if (!state.draft) return;
-    const result = previewDraft({ enabled: state.draft.enabled,
-      groupingRules: state.draft.groupingRules.map(rule => ({ ...rule })),
-      duplicateRules: state.draft.duplicateRules.map(rule => ({ ...rule })) }, url.value, compare.value);
-    if (result.kind === 'invalid') {
-      grouping.textContent = 'Fix rule errors to preview.';
-      left.textContent = ''; right.textContent = ''; comparison.textContent = ''; return;
+  function render(state: EditorState) {
+    if (!state.draft || !preview.open) return;
+    const value = previewDraft(state.draft, url.value, compare.value);
+    explanation.textContent = value.kind === 'ready' ? value.comparison.explanation ?? '' : '';
+    if (value.kind === 'invalid') {
+      grouping.textContent = 'Fix rule errors to preview.'; left.textContent = ''; right.textContent = ''; comparison.textContent = ''; return;
     }
-    grouping.textContent = result.grouping.kind === 'matched' ? `Grouping rule ${result.grouping.ruleIndex + 1}: ${result.grouping.group}`
-      : result.grouping.kind === 'empty' ? 'Enter a URL to preview grouping'
-      : result.grouping.kind === 'invalid' ? 'Invalid or unsupported URL' : 'No grouping rule matches';
-    left.textContent = describeDuplicate(result.duplicate.left);
-    right.textContent = describeDuplicate(result.duplicate.right);
-    comparison.textContent = result.comparison.kind === 'equivalent' ? 'Equivalent duplicate URLs'
-      : result.comparison.kind === 'distinct' ? 'Distinct URLs'
-      : result.comparison.kind === 'invalid' ? 'Invalid or unsupported comparison URL' : 'Enter both URLs to compare';
+    const group = value.grouping;
+    grouping.textContent = group.kind === 'matched' ? `Grouping rule ${group.ruleIndex + 1}: ${group.group}`
+      : group.kind === 'empty' ? 'Enter a URL to preview grouping'
+      : group.kind === 'disabled' ? 'Auto-grouping is off'
+      : group.kind === 'invalid' ? 'Invalid or unsupported URL' : 'No grouping rule matches';
+    left.textContent = describe(value.duplicate.left); right.textContent = describe(value.duplicate.right);
+    comparison.textContent = { equivalent: 'Equivalent duplicate URLs', distinct: 'Distinct URLs', invalid: 'Invalid or unsupported comparison URL',
+      incomplete: '', disabled: '', allowed: 'Allow duplicates applies. Both tabs can stay open.' }[value.comparison.kind];
   }
-  function render(state: EditorState): void {
-    form.hidden = !state.draft;
-    save.disabled = state.busy || !state.draft || state.validation?.kind !== 'ready' || state.conflict;
-    reload.disabled = state.busy;
-    draftState.textContent = state.busy ? 'Working…' : state.conflict ? 'Draft conflicts with saved settings.' : state.dirty ? 'Draft has unsaved changes.' : state.draft ? 'Draft matches saved settings.' : 'Load valid saved settings to edit rules.';
-    actionMessage.textContent = state.message;
-    actionMessage.dataset.severity = state.conflict ? 'error' : 'info';
-    for (const [list, group] of lists) {
-      const rules = state.draft?.[list] ?? [];
-      while (group.rows.length > rules.length) group.rows.pop()!.node.remove();
-      while (group.rows.length < rules.length) group.rows.push(rowFor(list));
-      group.rows.forEach((row, index) => {
-        // Reordering alone moves nodes; typing keeps focused inputs attached.
-        if (group.container.children[index] !== row.node) group.container.insertBefore(row.node, group.container.children[index] ?? null);
-        row.update(rules[index]!, index, rules.length, state.busy,
-          state.validation?.kind === 'invalid' ? state.validation.errors.filter(error => error.list === list && error.ruleIndex === index).map(error => error.message) : []);
-      });
-      group.error.textContent = state.validation?.kind === 'invalid' ? state.validation.errors.filter(error => error.list === list && error.ruleIndex === undefined).map(error => error.message).join(' ') : '';
-      group.error.hidden = group.error.textContent === '';
-      group.add.disabled = state.busy || !state.draft || rules.length >= 100;
+  const refresh = () => render(controller.getState());
+  preview.addEventListener('toggle', refresh); url.addEventListener('input', refresh); compare.addEventListener('input', refresh);
+  return render;
+}
+
+function createEditorView(root: HTMLElement, controller: Controller) {
+  const renderGrouping = mountList(root, 'groupingRules', controller);
+  const renderDuplicates = mountList(root, 'duplicateRules', controller);
+  const renderPreview = mountPreview(root, controller);
+  const message = document.querySelector<HTMLElement>('#editor-message')!;
+  const retry = document.querySelector<HTMLButtonElement>('#retry')!;
+  const undo = document.querySelector<HTMLButtonElement>('#undo')!;
+  retry.addEventListener('click', () => { void controller.retry(); });
+  undo.addEventListener('click', () => { void controller.undo(); });
+  let previousMessage = '';
+  let messageTimer: ReturnType<typeof setTimeout> | undefined;
+  function render(state: EditorState) {
+    root.hidden = !state.draft || state.saved?.kind !== 'ready';
+    const nextMessage = state.busy ? 'Saving…' : state.message;
+    if (nextMessage !== previousMessage) {
+      clearTimeout(messageTimer);
+      message.textContent = previousMessage = nextMessage;
+      if (nextMessage === 'Saved') messageTimer = setTimeout(() => { message.textContent = ''; }, 3000);
     }
-    renderPreview(state);
+    message.dataset.severity = state.canRetry || state.conflict ? 'error' : 'info';
+    retry.hidden = !state.canRetry; undo.hidden = !state.canUndo;
+    retry.disabled = undo.disabled = state.busy;
+    renderGrouping(state); renderDuplicates(state); renderPreview(state);
   }
-  const onPreview = () => { renderPreview(controller.getState()); };
-  url.addEventListener('input', onPreview); compare.addEventListener('input', onPreview);
-  save.addEventListener('click', () => { void controller.save(); });
-  reload.addEventListener('click', () => { void controller.reload(); });
-  const unsubscribe = controller.subscribe(render);
-  render(controller.getState());
-  return { dispose(): void { unsubscribe(); root.replaceChildren(); } };
+  return { render, dispose() { clearTimeout(messageTimer); } };
 }

@@ -40,8 +40,8 @@ export async function attachActionPopup(context: BrowserContext, url: string) {
     target,
     evaluate,
     heading: () => evaluate<string>('document.querySelector("#status-heading").textContent'),
-    checked: () => evaluate<boolean>('document.querySelector("#protect").checked'),
-    enabled: () => evaluate<boolean>('!document.querySelector("#protect").disabled'),
+    checked: () => evaluate<boolean>('document.querySelector("#allow-duplicates").checked'),
+    enabled: () => evaluate<boolean>('!document.querySelector("#allow-duplicates").disabled'),
     async click(selector: string) {
       const point = await evaluate<{ x: number; y: number }>(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element || element.disabled) throw Error('Control unavailable'); element.scrollIntoView({block:'center'}); const rect = element.getBoundingClientRect(); return {x:rect.x+rect.width/2,y:rect.y+rect.height/2}; })()`);
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });

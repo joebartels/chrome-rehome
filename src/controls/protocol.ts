@@ -1,23 +1,27 @@
-import type { ProtectedIdentity } from '../planning/protections';
-import { parseConfig, type Config } from '../config/schema';
+import { isExceptionFeature, type ExceptionFeature, type ProtectedIdentity } from '../planning/protections';
+import type { Config } from '../config/schema';
+import { parseSettingsEdit, type SettingsEdit } from '../config/edits';
 
 export type ControlVersion = Readonly<{ workerId: string; revision: number }>;
 export type TargetHint = Readonly<{ tabId: number; windowId: number; incognito: boolean }>;
 export type TargetSnapshot = Readonly<{ receipt: TabReceipt; audible: boolean; pinned: boolean }>;
 export type TabReceipt = Readonly<{ tabId: number; windowId: number; incognito: boolean; documentId: string }>;
-export type { ProtectedIdentity };
-export type RuleLists = Readonly<Pick<Config, 'groupingRules' | 'duplicateRules'>>;
+export type { ExceptionFeature, ProtectedIdentity };
 export type ControlCommand =
   | Readonly<{ kind: 'get-status'; target?: TargetHint }>
   | Readonly<{ kind: 'set-enabled'; expected: ControlVersion; enabled: boolean }>
-  | Readonly<{ kind: 'set-tab-protected'; expected: ControlVersion; target: TabReceipt; protected: boolean }>
-  | Readonly<{ kind: 'save-rules'; expected: ControlVersion; baseRules: RuleLists; rules: RuleLists }>;
+  | Readonly<{ kind: 'set-tab-protected'; expected: ControlVersion; target: TabReceipt; protected: boolean; feature?: ExceptionFeature }>
+  | Readonly<{ kind: 'edit-settings'; edit: SettingsEdit }>;
 export type ControlStatus = Readonly<{
   version: ControlVersion;
-  phase: 'checking' | 'active' | 'paused' | 'unavailable' | 'blocked';
+  phase: 'checking' | 'active' | 'idle' | 'paused' | 'unavailable' | 'blocked';
   savedEnabled: boolean | null;
-  target?: TargetSnapshot & Readonly<{ protected: boolean }>;
+  features: Readonly<Pick<Config, 'groupingEnabled' | 'deduplicationEnabled'>> | null;
+  target?: TargetSnapshot & Readonly<{ protected: boolean; only?: ExceptionFeature }>;
 }>;
+export function tabControlsReady(phase: ControlStatus['phase']): boolean {
+  return phase === 'active' || phase === 'idle' || phase === 'paused';
+}
 export type ControlReply = Readonly<{ kind: 'ok' | 'invalid' | 'conflict' | 'unavailable'; status: ControlStatus }>;
 export type ControlCapture = Readonly<{
   generation: number; configRevision: number; config: Config; protectedTabs: readonly ProtectedIdentity[];
@@ -44,26 +48,6 @@ export function isTabReceipt(value: unknown): value is TabReceipt {
   return exact(value, ['tabId', 'windowId', 'incognito', 'documentId']) && integer(value.tabId, 2147483647) &&
     integer(value.windowId, 2147483647) && typeof value.incognito === 'boolean' && text(value.documentId);
 }
-export function ruleLists(config: RuleLists): RuleLists {
-  return Object.freeze({ groupingRules: config.groupingRules, duplicateRules: config.duplicateRules });
-}
-export function sameRules(a: RuleLists, b: RuleLists): boolean {
-  return a.groupingRules.length === b.groupingRules.length && a.groupingRules.every((rule, index) => {
-    const other = b.groupingRules[index]!;
-    return rule.enabled === other.enabled && rule.pattern === other.pattern && rule.group === other.group;
-  }) && a.duplicateRules.length === b.duplicateRules.length && a.duplicateRules.every((rule, index) => {
-    const other = b.duplicateRules[index]!;
-    return rule.enabled === other.enabled && rule.origin === other.origin && rule.ignoreFragment === other.ignoreFragment &&
-      rule.ignoreTrailingSlash === other.ignoreTrailingSlash && rule.sortQueryParameters === other.sortQueryParameters &&
-      rule.ignoreQueryParameters.length === other.ignoreQueryParameters.length &&
-      rule.ignoreQueryParameters.every((name, i) => name === other.ignoreQueryParameters[i]);
-  });
-}
-function parseRules(value: unknown): RuleLists | undefined {
-  if (!exact(value, ['groupingRules', 'duplicateRules'])) return;
-  const parsed = parseConfig({ schemaVersion: 4, enabled: false, ...value });
-  return parsed.kind === 'ready' ? ruleLists(parsed.config) : undefined;
-}
 export function parseControlCommand(raw: unknown): ControlCommand | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
   const value = raw as Record<string, unknown>;
@@ -72,29 +56,43 @@ export function parseControlCommand(raw: unknown): ControlCommand | undefined {
     return exact(value, ['kind', 'target']) && isTargetHint(value.target)
       ? Object.freeze({ kind: 'get-status', target: Object.freeze({ ...value.target }) }) : undefined;
   }
+  if (value.kind === 'edit-settings') {
+    if (!exact(value, ['kind', 'edit'])) return;
+    const edit = parseSettingsEdit(value.edit);
+    return edit && { kind: 'edit-settings', edit };
+  }
   if (!('expected' in value) || !version(value.expected)) return;
   const expected = Object.freeze({ ...value.expected });
   switch (value.kind) {
     case 'set-enabled': return exact(value, ['kind', 'expected', 'enabled']) && typeof value.enabled === 'boolean'
       ? Object.freeze({ kind: 'set-enabled', expected, enabled: value.enabled }) : undefined;
-    case 'set-tab-protected': return exact(value, ['kind', 'expected', 'target', 'protected']) &&
-      isTabReceipt(value.target) && typeof value.protected === 'boolean'
-      ? Object.freeze({ kind: 'set-tab-protected', expected, target: Object.freeze({ ...value.target }), protected: value.protected }) : undefined;
-    case 'save-rules': {
-      if (!exact(value, ['kind', 'expected', 'baseRules', 'rules'])) return;
-      const baseRules = parseRules(value.baseRules); const rules = parseRules(value.rules);
-      return baseRules && rules ? Object.freeze({ kind: 'save-rules', expected, baseRules, rules }) : undefined;
+    case 'set-tab-protected': {
+      const keys = ['kind', 'expected', 'target', 'protected'];
+      if (Object.hasOwn(value, 'feature')) keys.push('feature');
+      if (!exact(value, keys) || !isTabReceipt(value.target) || typeof value.protected !== 'boolean' ||
+        ('feature' in value && !isExceptionFeature(value.feature))) return;
+      return Object.freeze({ kind: 'set-tab-protected', expected, target: Object.freeze({ ...value.target }), protected: value.protected,
+        ...(isExceptionFeature(value.feature) ? { feature: value.feature } : {}) });
     }
   }
 }
+function isStatusTarget(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const keys = ['receipt', 'protected', 'audible', 'pinned'];
+  if (Object.hasOwn(value, 'only')) keys.push('only');
+  return exact(value, keys) && isTabReceipt(value.receipt) && typeof value.protected === 'boolean' &&
+    typeof value.audible === 'boolean' && typeof value.pinned === 'boolean' &&
+    (!('only' in value) || value.protected && isExceptionFeature(value.only));
+}
+
 export function isControlReply(value: unknown): value is ControlReply {
   if (!exact(value, ['kind', 'status']) || !['ok', 'invalid', 'conflict', 'unavailable'].includes(value.kind as string)) return false;
   const status = value.status;
   if (!exact(status, status && typeof status === 'object' && 'target' in status
-    ? ['version', 'phase', 'savedEnabled', 'target'] : ['version', 'phase', 'savedEnabled'])) return false;
-  return version(status.version) && ['checking', 'active', 'paused', 'unavailable', 'blocked'].includes(status.phase as string) &&
+    ? ['version', 'phase', 'features', 'savedEnabled', 'target'] : ['version', 'phase', 'features', 'savedEnabled'])) return false;
+  return version(status.version) && ['checking', 'active', 'idle', 'paused', 'unavailable', 'blocked'].includes(status.phase as string) &&
+    (status.features === null || exact(status.features, ['groupingEnabled', 'deduplicationEnabled']) &&
+      typeof status.features.groupingEnabled === 'boolean' && typeof status.features.deduplicationEnabled === 'boolean') &&
     (status.savedEnabled === null || typeof status.savedEnabled === 'boolean') &&
-    (!Object.hasOwn(status, 'target') || exact(status.target, ['receipt', 'protected', 'audible', 'pinned']) &&
-      isTabReceipt(status.target.receipt) && typeof status.target.protected === 'boolean' &&
-      typeof status.target.audible === 'boolean' && typeof status.target.pinned === 'boolean');
+    (!Object.hasOwn(status, 'target') || isStatusTarget(status.target));
 }

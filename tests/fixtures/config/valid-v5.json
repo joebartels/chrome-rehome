@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 5,
+  "enabled": true,
+  "groupingRules": [
+    {
+      "enabled": true,
+      "pattern": "https://example.com/projects/sample/*",
+      "group": "BarTab",
+      "id": "group-1"
+    },
+    {
+      "enabled": true,
+      "pattern": "*://*.example.com:8080/*",
+      "group": "Work",
+      "id": "group-2"
+    }
+  ],
+  "duplicateRules": [
+    {
+      "enabled": true,
+      "match": "https://example.test",
+      "ignoreQueryParameters": [
+        "utm_source"
+      ],
+      "ignoreFragment": false,
+      "ignoreTrailingSlash": false,
+      "sortQueryParameters": true,
+      "id": "policy-1"
+    }
+  ],
+  "groupingEnabled": true,
+  "deduplicationEnabled": true
+}

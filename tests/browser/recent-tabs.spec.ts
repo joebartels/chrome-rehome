@@ -55,6 +55,7 @@ test('recent tabs include background opens, re-rank selection, and outlive an id
 
   const popup = await context.newPage();
   await popup.goto(extension + '/popup/index.html');
+  await popup.locator('#recent-heading').click();
   const recent = popup.getByRole('region', { name: 'Recent tabs' });
   const rows = recent.getByRole('button', { name: /Recent (first|background)/ });
   await expect(rows).toHaveCount(2);
@@ -83,6 +84,7 @@ test('recent tabs include background opens, re-rank selection, and outlive an id
   await expect.poll(async () => (await readRecency(options))?.normal.includes(second)).toBe(false);
   const after = await context.newPage();
   await after.goto(extension + '/popup/index.html');
+  await after.locator('#recent-heading').click();
   await expect(after.getByRole('region', { name: 'Recent tabs' }).getByRole('button', { name: /Recent first/ })).toBeVisible();
   await expect(after.getByRole('button', { name: /Recent background/ })).toHaveCount(0);
   await session.detach();
@@ -108,6 +110,7 @@ test('recent popup switches to a moved tab in a collapsed group without navigati
 
   const action = await attachActionPopup(context, extension + '/popup/index.html');
   try {
+    await action.click('#recent-heading');
     const row = `button[data-recent-tab-id="${target}"]`;
     await expect.poll(() => action.evaluate<string | undefined>(
       `document.querySelector(${JSON.stringify(row)})?.textContent`,
@@ -135,6 +138,7 @@ test('recent popup selects a background tab in the current window @native-macos'
 
   const action = await attachActionPopup(context, extension + '/popup/index.html');
   try {
+    await action.click('#recent-heading');
     const row = `button[data-recent-tab-id="${target}"]`;
     await expect.poll(() => action.evaluate<string | undefined>(
       `document.querySelector(${JSON.stringify(row)})?.textContent`,

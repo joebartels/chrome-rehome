@@ -1,21 +1,25 @@
-import type { ControlReply, ControlStatus, ControlVersion, TabReceipt, TargetHint } from '../controls/protocol';
+import type { Feature, SettingsEdit } from '../config/edits';
+import { tabControlsReady } from '../controls/protocol';
+import type { ExceptionFeature, ControlReply, ControlStatus, ControlVersion, TabReceipt, TargetHint } from '../controls/protocol';
 
 type Client = {
+  editSettings(edit: SettingsEdit): Promise<ControlReply>;
   getStatus(target?: TargetHint): Promise<ControlReply>;
   setEnabled(expected: ControlVersion, enabled: boolean): Promise<ControlReply>;
-  setTabProtected(expected: ControlVersion, target: TabReceipt, value: boolean): Promise<ControlReply>;
+  setTabProtected(expected: ControlVersion, target: TabReceipt, value: boolean, feature?: ExceptionFeature): Promise<ControlReply>;
 };
 export type PopupState = Readonly<{
   connection: 'checking' | 'connected' | 'unavailable';
   status?: ControlStatus | undefined;
   target?: ControlStatus['target'] | undefined;
   targetChecking: boolean;
+  targetTitle?: string | undefined;
   busy: boolean;
   message: string;
 }>;
 export function createPopupController(deps: {
   client: Client;
-  currentTarget(): Promise<TargetHint | undefined>;
+  currentTarget(): Promise<(TargetHint & { title?: string }) | undefined>;
   openSettings(): Promise<void>;
   subscribe(listener: () => void): () => void;
 }) {
@@ -30,7 +34,8 @@ export function createPopupController(deps: {
     for (const listener of listeners) listener(state);
   }
   function global(status: ControlStatus): ControlStatus {
-    return Object.freeze({ version: Object.freeze({ ...status.version }), phase: status.phase, savedEnabled: status.savedEnabled });
+    return Object.freeze({ version: Object.freeze({ ...status.version }), phase: status.phase, savedEnabled: status.savedEnabled,
+      features: status.features && Object.freeze({ ...status.features }) });
   }
   function unavailable(): void {
     publish({ ...state, connection: 'unavailable', ...(state.status ? { status: { ...state.status, phase: 'unavailable' } } : {}),
@@ -49,8 +54,10 @@ export function createPopupController(deps: {
       publish({ ...state, connection: 'connected', status: global(reply.status) });
     }).catch(() => { if (current()) unavailable(); });
     try {
-      const hint = await deps.currentTarget();
+      const selected = await deps.currentTarget();
       if (!current()) return;
+      // Titles stay in this popup; the worker accepts only browser identities as target hints.
+      const hint = selected ? { tabId: selected.tabId, windowId: selected.windowId, incognito: selected.incognito } : undefined;
       const reply = hint ? await deps.client.getStatus(hint) : undefined;
       await globalRead;
       if (!current()) return;
@@ -58,7 +65,7 @@ export function createPopupController(deps: {
       const matches = hint && receipt && receipt.tabId === hint.tabId && receipt.windowId === hint.windowId && receipt.incognito === hint.incognito;
       const version = reply?.status.version;
       if (reply && matches && version?.workerId === state.status?.version.workerId && version!.revision >= state.status!.version.revision) {
-        publish({ ...state, status: global(reply.status), target: Object.freeze({ ...reply.status.target!, receipt: Object.freeze({ ...receipt! }) }), targetChecking: false });
+        publish({ ...state, status: global(reply.status), target: Object.freeze({ ...reply.status.target!, receipt: Object.freeze({ ...receipt! }) }), targetChecking: false, targetTitle: selected?.title });
       } else publish({ ...state, target: undefined, targetChecking: false });
     } catch {
       await globalRead;
@@ -94,8 +101,15 @@ export function createPopupController(deps: {
       const expected = state.status.version;
       await mutate(() => deps.client.setEnabled(expected, enabled), expected);
     },
-    async protect(value: boolean): Promise<void> {
-      if (disposed || state.busy || !state.status || !['active', 'paused'].includes(state.status.phase) || !state.target) return;
+    async setFeature(feature: Feature, after: boolean): Promise<void> {
+      const status = state.status;
+      if (disposed || state.busy || !status?.features || !tabControlsReady(status.phase)) return;
+      const before = status.features[feature];
+      if (before === after) return;
+      await mutate(() => deps.client.editSettings({ kind: 'feature', feature, before, after }), status.version);
+    },
+    async protect(value: boolean, feature?: ExceptionFeature): Promise<void> {
+      if (disposed || state.busy || !state.status || !tabControlsReady(state.status.phase) || !state.target) return;
       const expected = state.status.version;
       const receipt = state.target.receipt;
       const id = ++operation;
@@ -107,7 +121,7 @@ export function createPopupController(deps: {
           publish({ ...state, message: 'Current tab changed. Review the refreshed tab before trying again.' });
           await refresh(); return;
         }
-        await mutate(() => deps.client.setTabProtected(expected, receipt, value), expected);
+        await mutate(() => deps.client.setTabProtected(expected, receipt, value, feature), expected);
       } catch { if (!disposed) unavailable(); }
       finally { if (!disposed) publish({ ...state, busy: false }); }
     },

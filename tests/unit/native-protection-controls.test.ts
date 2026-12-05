@@ -9,7 +9,7 @@ import { createConfigRepository } from '../../src/config/repository';
 import { targetFixture, targetHint as hint } from '../fixtures/control-target';
 import { protectionFixture } from '../fixtures/protections';
 import { deferred } from '../fixtures/replacement';
-const initial = { schemaVersion: 4, enabled: true, groupingRules: [], duplicateRules: [] };
+const initial = { schemaVersion: 5, enabled: true, groupingEnabled: true, deduplicationEnabled: true, groupingRules: [], duplicateRules: [] };
 const stored = { version: 1, tabs: [{ tabId: 7, incognito: false }] };
 function fixture(raw?: unknown, ready: () => Promise<void> = async () => {}) {
   const target = targetFixture(); target.tab = { ...target.tab, active: false };

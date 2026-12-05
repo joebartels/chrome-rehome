@@ -92,3 +92,12 @@ describe('source boundaries', () => {
   });
 });
 function checkSource() { return spawnSync(process.execPath, [resolve('scripts/check-package.mjs'), '--sources-only'], { encoding: 'utf8' }); }
+
+it('parses URL regexes and still checks type-only imports after them', () => {
+  const f = fixture();
+  const pattern = 'export const delimiters = /[?#]/;';
+  f.write('src/rules/grouping.ts', pattern);
+  expect(check(f.root).status).toBe(0);
+  f.write('src/rules/grouping.ts', pattern + 'type Hidden = import("../browser/snapshots").Snapshot;');
+  expect(check(f.root).stderr).toContain('boundary');
+});

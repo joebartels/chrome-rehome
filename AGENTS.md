@@ -15,6 +15,9 @@ Start with [the documentation index](docs/README.md), then read the guidance for
 
 ## Version every delivered change
 
+- Commit each coherent changeset, including its version bump, before handing it off or starting the next one. Stage only the files and hunks that belong to that changeset. Verify the commit on the working branch and include its short hash alongside the version in the handoff.
+- If the checkout or the configured signing setup prevents a commit, report the blocker at that handoff and mark the changeset uncommitted on the working branch. A version bump, passing checks, or a recovery bundle does not complete the commit step.
+
 - Every delivered changeset must increase the extension version, including fixes, features, UI, configuration, tests, documentation, and agent instructions. This lets the user identify the loaded build after reloading ChromeReHome.
 - Increment the patch component by default (for example, `0.1.1` → `0.1.2`). Use a minor/major bump when warranted. Never reuse or decrease a delivered version.
 - Bump once per coherent handoff, not once per edited file or unchanged rebuild. If another changed build is handed to the user during the same task, bump again before that handoff.

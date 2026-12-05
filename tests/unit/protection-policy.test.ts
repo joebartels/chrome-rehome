@@ -14,17 +14,30 @@ test.each(['audible', 'protected'])('incoming %s tab skips grouping and closure'
   const tabs = [tab(1, 0, { audible: kind === 'audible' }), tab(2, 1)];
   expect(selectCandidates(navigation, tabs, view, identity, { allowNoDuplicates: true, protectedTabs: kind === 'protected' ? protectedTabs : [] }).kind).toBe('skip');
 });
-test.each([2, 3])('protected older duplicate %i retains priority and forbids every closure', id => {
+test.each([2, 3])('an exempt older copy %i cannot provide a destination or suppress replacement of eligible duplicates', id => {
   if (identity.kind !== 'ready') throw Error('rules');
   const tabs = [tab(1, 0), tab(2, 1), tab(3, 0, { windowId: 20 })];
-  const protections = [{ tabId: id, incognito: false }];
+  const protections = [{ tabId: id, incognito: false, only: 'allowDuplicates' as const }];
+  const other = id === 2 ? 3 : 2;
   const selection = selectCandidates(navigation, tabs, view, identity, { allowNoDuplicates: true, protectedTabs: protections });
-  expect(selection).toMatchObject({ kind: 'selected', anchor: { id: 2 }, closureEligible: false });
+  expect(selection).toMatchObject({ kind: 'selected', anchor: { id: other }, duplicates: [{id:other}], closureEligible: true });
   if (selection.kind === 'skip') throw Error('selection');
-  const plan = planReplacement({ selection, snapshot: { tabs, groups: [] }, view, identity, documents: [doc(1), doc(2)], configRevision: 1, protectedTabs: protections });
-  expect(plan).toMatchObject({ kind: 'place', anchorTabId: 2, closureEligible: false });
-  // A caller cannot upgrade the original all-or-none retention decision during re-selection.
-  expect(planReplacement({ selection, snapshot: { tabs, groups: [] }, view, identity, documents: [doc(1), doc(2)], configRevision: 1, protectedTabs: [] })).toMatchObject({ kind: 'place', closureEligible: false });
+  const plan = { selection, snapshot: { tabs, groups: [] }, view, identity, documents: [doc(1), doc(other)], configRevision: 1 };
+  expect(planReplacement({ ...plan, protectedTabs: protections })).toMatchObject({kind:'place', anchorTabId:other, closureEligible:true});
+  expect(planReplacement({ ...plan, protectedTabs: [] })).toMatchObject({kind:'skip', reason:'state-changed'});
+});
+test('a tab allowing duplicates can still be auto-grouped; a grouping exception can still replace a duplicate', () => {
+  if (identity.kind !== 'ready') throw Error('rules');
+  const tabs = [tab(1, 0), tab(2, 1)];
+  for (const only of ['allowDuplicates', 'skipGrouping'] as const) {
+    const protectedTabs = [{tabId:1, incognito:false, only}];
+    const selection = selectCandidates(navigation, tabs, view, identity, {allowNoDuplicates:true, protectedTabs});
+    if (selection.kind === 'skip') throw Error('unexpected exclusion');
+    const plan = planReplacement({selection, protectedTabs, snapshot:{tabs,groups:[]}, view, identity, documents:[doc(1),doc(2)], configRevision:1, groupTitle:'Work'});
+    expect(plan).toMatchObject(only === 'allowDuplicates'
+      ? {kind:'place',destination:{kind:'new',title:'Work'},duplicates:[]}
+      : {kind:'place',anchorTabId:2,duplicates:[{tab:{id:2}}]});
+  }
 });
 test.each([2, 3])('audible older duplicate %i permits placement but retains every duplicate', async id => {
   const f = replacementFixture([tab(1, 0), tab(2, 1), tab(3, 0, { windowId: 20, audible: id === 3 })].map(t => t.id === id ? { ...t, audible: true } : t));

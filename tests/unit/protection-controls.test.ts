@@ -152,10 +152,12 @@ async function staleUnprotect(f: ReturnType<typeof fixture>) {
   f.setWrite(async value => { f.setRaw(value); });
 }
 const noRules = { groupingRules: [], duplicateRules: [] };
-const newRules = { groupingRules: [{ enabled: true, pattern: 'https://example.com/*', group: 'Work' }], duplicateRules: [] };
+const newRules = { groupingRules: [{ id: 'work', enabled: true, pattern: 'https://example.com/*', group: 'Work' }], duplicateRules: [] };
+const insertWork = { kind: 'edit-settings', edit: { kind: 'insert', list: 'groupingRules', rule: newRules.groupingRules[0], beforeId: null } };
+const keepGrouping = { kind: 'edit-settings', edit: { kind: 'feature', feature: 'groupingEnabled', before: true, after: true } };
 test.each([['unchanged', noRules], ['changed', newRules]] as const)('a %s rules save cannot clear stale-unprotect authority', async (_name, rules) => {
   const f = fixture(stored); await f.service.initialize(); await staleUnprotect(f);
-  expect(await f.service.handle({ kind: 'save-rules', expected: f.service.getStatus().version, baseRules: noRules, rules })).toMatchObject({ kind: 'ok', status: { phase: 'unavailable' } });
+  expect(await f.service.handle(rules === noRules ? keepGrouping : insertWork)).toMatchObject({ kind: 'ok', status: { phase: 'unavailable' } });
   expect(f.service.capture()).toBeUndefined(); expect(f.raw).toEqual({ version: 1, tabs: [] });
   f.setTarget({ receipt, audible: false, pinned: false });
   expect((await f.protect(true)).kind).toBe('ok'); expect(f.service.getStatus().phase).toBe('active');
@@ -175,7 +177,7 @@ test('fresh protection intent cannot clear global failed-pause authority, includ
   const f = fixture(); await f.service.initialize(); f.failConfigWrite(true);
   expect((await f.service.handle({ kind: 'set-enabled', expected: f.service.getStatus().version, enabled: false })).kind).toBe('unavailable');
   f.failConfigWrite(false);
-  expect((await f.service.handle({ kind: 'save-rules', expected: f.service.getStatus().version, baseRules: noRules, rules: newRules })).kind).toBe('ok');
+  expect((await f.service.handle(insertWork)).kind).toBe('ok');
   expect((await f.protect(true)).kind).toBe('ok'); expect(f.service.getStatus().phase).toBe('unavailable');
   expect(f.service.capture()).toBeUndefined(); expect(f.configRaw).toMatchObject({ enabled: true, ...newRules });
   expect((await f.service.handle({ kind: 'set-enabled', expected: f.service.getStatus().version, enabled: true })).kind).toBe('unavailable');
@@ -199,4 +201,54 @@ test('distinct target faults cannot be certified by one successful target comman
   f.setWrite(async value => { f.setRaw(value); }); f.setTarget({ receipt: other, audible: false, pinned: false });
   expect((await f.protect(true, other)).kind).toBe('ok'); expect(f.service.capture()).toBeUndefined();
   await f.service.handle({ kind: 'set-enabled', expected: f.service.getStatus().version, enabled: false }); expect(f.service.getStatus().phase).toBe('paused');
+});
+
+test('session exceptions are independent and a native menu click completes partial protection', async () => {
+  const f = protectionFixture();
+  const config = createConfigRepository({ read: async () => initial, write: async () => {}, subscribe: () => () => {} });
+  const service = createControlService({ config, ...f, nativeTargets:f.targets, workerId:'worker', runtime:()=>'ready' });
+  await service.initialize();
+  const set = (feature:'skipGrouping'|'allowDuplicates', enabled:boolean) => service.handle({
+    kind:'set-tab-protected', feature, protected:enabled, expected:service.getStatus().version, target:receipt
+  });
+  expect((await set('allowDuplicates', true)).kind).toBe('ok');
+  expect((await service.handle({kind:'get-status',target:hint})).status.target).toMatchObject({protected:true,only:'allowDuplicates'});
+  expect((await service.toggleNativeTabProtected(hint)).kind).toBe('ok');
+  expect(f.raw).toEqual(stored);
+  expect((await set('skipGrouping', false)).kind).toBe('ok');
+  expect(f.raw).toEqual({version:1,tabs:[{tabId:7,incognito:false,only:'allowDuplicates'}]});
+  expect((await set('allowDuplicates', false)).kind).toBe('ok');
+  expect(f.raw).toEqual({version:1,tabs:[]});
+});
+
+test('settings can remove a background-tab exception only in its own browsing context and with a current receipt', async () => {
+  const f = protectionFixture(stored);
+  const config = createConfigRepository({ read:async()=>initial, write:async()=>{},subscribe:()=>()=>{} });
+  const selected = { ...f.targets, read:async()=>undefined };
+  const service = createControlService({config,protections:f.protections,targets:selected,nativeTargets:f.targets,workerId:'worker',runtime:()=>'ready'});
+  await service.initialize();
+  const command = () => ({kind:'set-tab-protected',target:receipt,feature:'skipGrouping',protected:false,expected:service.getStatus().version});
+  expect((await service.handle(command(),{incognito:true})).kind).toBe('invalid');
+  expect((await service.handle(command())).kind).toBe('conflict');
+  expect((await service.handle({...command(),target:{...receipt,documentId:'old'}},{incognito:false})).kind).toBe('conflict');
+  expect(f.raw).toEqual(stored);
+  expect((await service.handle(command(),{incognito:false})).kind).toBe('ok');
+  expect(f.raw).toEqual({version:1,tabs:[{tabId:7,incognito:false,only:'allowDuplicates'}]});
+});
+
+test('verifying the other tab feature cannot release an uncertain exception change', async () => {
+  const f = fixture(stored); await f.service.initialize();
+  const set = (feature:'skipGrouping'|'allowDuplicates',enabled:boolean) => f.service.handle({
+    kind:'set-tab-protected',feature,protected:enabled,expected:f.service.getStatus().version,target:receipt
+  });
+  const gate = deferred<void>();
+  f.setWrite(async next => { f.setRaw(next); await gate.promise; });
+  const unprotect = set('skipGrouping',false); await flush(); f.setTarget(undefined); gate.resolve();
+  expect((await unprotect).kind).toBe('conflict');
+  expect(f.service.capture()).toBeUndefined();
+  f.setTarget({receipt,audible:false,pinned:false});
+  f.setWrite(async next => { f.setRaw(next); });
+  expect((await set('allowDuplicates',true)).status.phase).toBe('unavailable');
+  expect(f.service.capture()).toBeUndefined();
+  expect((await set('skipGrouping',true)).status.phase).toBe('active');
 });

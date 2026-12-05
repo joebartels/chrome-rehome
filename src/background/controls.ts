@@ -1,9 +1,11 @@
+import { applySettingsEdit, sameSettings, type SettingsEdit } from '../config/edits';
 import type { createProtectionRepository } from '../protections/repository';
 import type { ControlTargets, NativeControlTargets, TargetObservation } from '../browser/control-target';
-import { isProtected, sameProtections } from '../protections/state';
+import { tabProtection, changeProtection, type ExceptionFeature } from '../planning/protections';
+import { sameProtections } from '../protections/state';
 import type { createConfigRepository } from '../config/repository';
 import type { ConfigState } from '../config/schema';
-import { parseControlCommand, isTargetHint, sameRules, type ControlCapture, type ControlReply, type ControlStatus, type TargetHint, type TabReceipt, type ProtectedIdentity } from '../controls/protocol';
+import { parseControlCommand, isTargetHint, tabControlsReady, type ControlCapture, type ControlReply, type ControlStatus, type TargetHint, type TabReceipt, type ProtectedIdentity } from '../controls/protocol';
 import { createOperationQueue } from './operation-queue';
 
 type Dependencies = {
@@ -25,7 +27,14 @@ export function createControlService({ config, protections, targets, nativeTarge
   let intent = 0;
   let pending = 0;
   let disposed = false;
-  let configFailed = false;
+  // A failed activation change always needs an explicit Pause. A single failed settings
+  // edit can also recover once its exact requested outcome is present in verified storage.
+  let configFailure: SettingsEdit | 'pause-required' | undefined;
+  function failConfig(edit?: SettingsEdit): void {
+    if (!edit || configFailure === 'pause-required' ||
+      (configFailure && JSON.stringify(configFailure) !== JSON.stringify(edit))) configFailure = 'pause-required';
+    else configFailure = edit;
+  }
   let protectionFailure: ProtectedIdentity | 'pause-required' | undefined;
   let initialized = false;
   let protectionStartupFailed = false;
@@ -39,9 +48,14 @@ export function createControlService({ config, protections, targets, nativeTarge
   function sameIdentity(a: ProtectedIdentity, b: ProtectedIdentity): boolean {
     return a.tabId === b.tabId && a.incognito === b.incognito;
   }
-  function failProtection(target?: ProtectedIdentity): void {
-    protectionFailure = !target || protectionFailure === 'pause-required' || protectionFailure && !sameIdentity(protectionFailure, target)
-      ? 'pause-required' : Object.freeze({ tabId: target.tabId, incognito: target.incognito });
+  function failProtection(target?: ProtectedIdentity, feature?: ExceptionFeature): void {
+    if (!target || protectionFailure === 'pause-required' || protectionFailure && !sameIdentity(protectionFailure, target)) {
+      protectionFailure = 'pause-required';
+      return;
+    }
+    // Independent failures on the same tab require a fresh whole-tab choice or Pause.
+    const only = !protectionFailure || protectionFailure.only === feature ? feature : undefined;
+    protectionFailure = {tabId:target.tabId, incognito:target.incognito, ...(only ? {only} : {})};
   }
   const notify = () => { checkVerificationRead?.(); for (const listener of listeners) listener(); };
   function invalidate(): void { ++generation; notify(); }
@@ -66,12 +80,15 @@ export function createControlService({ config, protections, targets, nativeTarge
   function getStatus(): ControlStatus {
     const current = config.getCurrent();
     const savedEnabled = state?.kind === 'ready' ? state.config.enabled : null;
+    const features = state?.kind === 'ready' ? Object.freeze({
+      groupingEnabled: state.config.groupingEnabled, deduplicationEnabled: state.config.deduplicationEnabled,
+    }) : null;
     const readiness = runtime();
     const protection = protections.getCurrent();
-    const phase = disposed || configFailed || protectionFailure !== undefined || protectionStartupFailed || current?.state.kind === 'unavailable' || protection?.state.kind === 'unavailable' ? 'unavailable'
+    const phase = disposed || configFailure !== undefined || protectionFailure !== undefined || protectionStartupFailed || current?.state.kind === 'unavailable' || protection?.state.kind === 'unavailable' ? 'unavailable'
       : !initialized || pending > 0 || !current || !protection || readiness === 'checking' ? 'checking'
-      : readiness === 'blocked' ? 'blocked' : savedEnabled ? 'active' : 'paused';
-    return Object.freeze({ version: Object.freeze({ workerId, revision }), phase, savedEnabled });
+      : readiness === 'blocked' ? 'blocked' : !savedEnabled ? 'paused' : (features?.groupingEnabled || features?.deduplicationEnabled) ? 'active' : 'idle';
+    return Object.freeze({ version: Object.freeze({ workerId, revision }), phase, savedEnabled, features });
   }
   const reply = (kind: ControlReply['kind']): ControlReply => Object.freeze({ kind, status: getStatus() });
   function initialize(): Promise<void> {
@@ -175,12 +192,14 @@ export function createControlService({ config, protections, targets, nativeTarge
       };
     });
   }
-  function handle(raw: unknown): Promise<ControlReply> {
+  function handle(raw: unknown, settingsContext?: { incognito: boolean }): Promise<ControlReply> {
     const command = parseControlCommand(raw);
     if (!command) return Promise.resolve(reply('invalid'));
+    if (settingsContext && (command.kind === 'get-status' || command.kind === 'set-tab-protected') &&
+      command.target && command.target.incognito !== settingsContext.incognito) return Promise.resolve(reply('invalid'));
     if (command.kind === 'get-status') return command.target ? targetStatus(command.target) : Promise.resolve(reply('ok'));
     if (disposed) return Promise.resolve(reply('unavailable'));
-    if (command.expected.workerId !== workerId || command.expected.revision !== revision) return Promise.resolve(reply('conflict'));
+    if (command.kind !== 'edit-settings' && (command.expected.workerId !== workerId || command.expected.revision !== revision)) return Promise.resolve(reply('conflict'));
 
     // Accepted intent closes admission before either queueing or awaiting storage.
     // Rule edits must never supersede a queued pause. Their baseline is checked in the writer queue.
@@ -194,47 +213,54 @@ export function createControlService({ config, protections, targets, nativeTarge
           await initialize();
           if (cancelled()) return 'conflict';
           if (command.kind === 'set-tab-protected') {
-            const observation = targets.observe(command.target);
-            try { return await setProtected(command, acceptedRevision, targets, observation, command.target); }
+            const capability = settingsContext && command.feature ? nativeTargets : targets;
+            if (!capability) return 'unavailable';
+            const observation = capability.observe(command.target);
+            try { return await setProtected(command, acceptedRevision, capability, observation, command.target); }
             finally { observation.dispose(); }
           }
           if (command.kind === 'set-enabled' && command.enabled) {
             if (revision !== acceptedRevision) return 'conflict';
-            if (runtime() !== 'ready' || configFailed || protectionFailure !== undefined || protectionStartupFailed || protections.getCurrent()?.state.kind !== 'ready') return 'unavailable';
+            if (runtime() !== 'ready' || configFailure !== undefined || protectionFailure !== undefined || protectionStartupFailed || protections.getCurrent()?.state.kind !== 'ready') return 'unavailable';
           }
           const beforeRead = config.getCurrent();
           await config.load();
           if (cancelled()) return 'conflict';
           const current = config.getCurrent();
-          if (current?.state.kind !== 'ready') { configFailed = true; return 'unavailable'; }
+          if (current?.state.kind !== 'ready') { failConfig(command.kind === 'edit-settings' ? command.edit : undefined); return 'unavailable'; }
           if (command.kind === 'set-enabled' && command.enabled) {
             if (!beforeRead || current.revision !== beforeRead.revision + 1) return 'conflict';
-            if (runtime() !== 'ready' || configFailed || protectionFailure !== undefined || protectionStartupFailed || protections.getCurrent()?.state.kind !== 'ready') return 'unavailable';
+            if (runtime() !== 'ready' || configFailure !== undefined || protectionFailure !== undefined || protectionStartupFailed || protections.getCurrent()?.state.kind !== 'ready') return 'unavailable';
           }
           const previous = current.state.config;
-          if (command.kind === 'save-rules' && !sameRules(previous, command.baseRules)) return 'conflict';
-          const candidate = command.kind === 'set-enabled' ? { ...previous, enabled: command.enabled }
-            : { ...previous, ...command.rules };
+          const edit = command.kind === 'edit-settings' ? applySettingsEdit(previous, command.edit)
+            : { kind: 'ok' as const, config: { ...previous, enabled: command.enabled } };
+          if (edit.kind !== 'ok') return edit.kind;
+          const candidate = edit.config;
           const written = await config.save(candidate);
-          if (written.kind !== 'ready') { configFailed = true; return 'unavailable'; }
+          if (written.kind !== 'ready') { failConfig(command.kind === 'edit-settings' ? command.edit : undefined); return 'unavailable'; }
           await config.load();
           // A storage event can start a newer read while verification is in progress.
           // Give that read one chance to publish before checking the current snapshot.
           const pendingRead = waitForVerificationRead(ticket);
           if (pendingRead) await pendingRead;
           const verified = config.getCurrent();
-          if (verified?.state.kind !== 'ready' || verified.state.config.enabled !== candidate.enabled || !sameRules(verified.state.config, candidate)) {
-            configFailed = true;
+          if (verified?.state.kind !== 'ready' || !sameSettings(verified.state.config, candidate)) {
+            failConfig(command.kind === 'edit-settings' ? command.edit : undefined);
             return 'unavailable';
+          }
+          if (command.kind === 'edit-settings' && configFailure && configFailure !== 'pause-required') {
+            const recovered = applySettingsEdit(verified.state.config, configFailure);
+            if (recovered.kind === 'ok' && recovered.config === verified.state.config) configFailure = undefined;
           }
           // Completion cannot reopen admission while any newer command is pending.
           if (command.kind === 'set-enabled' && !command.enabled && !cancelled()) {
-            configFailed = false;
+            configFailure = undefined;
             protectionFailure = undefined;
           }
           result = cancelled() ? 'conflict' : 'ok';
         } catch {
-          if (command.kind === 'set-tab-protected') failProtection(command.target); else configFailed = true;
+          if (command.kind === 'set-tab-protected') failProtection(command.target, command.feature); else failConfig(command.kind === 'edit-settings' ? command.edit : undefined);
         }
         return result;
       };
@@ -253,10 +279,11 @@ export function createControlService({ config, protections, targets, nativeTarge
     const target = await targets.read(hint);
     const protection = protections.getCurrent();
     if (disposed || authority !== generation || !target || !sameReceipt(target.receipt, { ...hint, documentId: target.receipt.documentId }) || protection?.state.kind !== 'ready') return reply('ok');
+    const entry = tabProtection({ id: hint.tabId, incognito: hint.incognito }, protection.state.value.tabs);
     return Object.freeze({ kind: 'ok', status: Object.freeze({ ...getStatus(), target: Object.freeze({ ...target,
-      protected: isProtected({ id: hint.tabId, incognito: hint.incognito }, protection.state.value.tabs) }) }) });
+      protected: !!entry, ...(entry?.only ? { only: entry.only } : {}) }) }) });
   }
-  async function setProtected(command: { target: TargetHint; protected: boolean | 'toggle' }, acceptedRevision: number, capability: NativeControlTargets, observation: TargetObservation, expectedReceipt?: TabReceipt): Promise<ControlReply['kind']> {
+  async function setProtected(command: { target: TargetHint; protected: boolean | 'toggle'; feature?: ExceptionFeature }, acceptedRevision: number, capability: NativeControlTargets, observation: TargetObservation, expectedReceipt?: TabReceipt): Promise<ControlReply['kind']> {
     if (command.protected !== true && revision !== acceptedRevision) return 'conflict';
     const configured = config.getCurrent();
     const current = protections.getCurrent();
@@ -270,27 +297,30 @@ export function createControlService({ config, protections, targets, nativeTarge
     const previous = current.state.value;
     // An identity in another privacy context is never transferred to the new context.
     if (previous.tabs.some(tab => tab.tabId === command.target.tabId && tab.incognito !== command.target.incognito)) return 'conflict';
-    const protectedValue = command.protected === 'toggle' ? !isProtected({ id: hint.tabId, incognito: hint.incognito }, previous.tabs) : command.protected;
+    const entry = tabProtection({ id: hint.tabId, incognito: hint.incognito }, previous.tabs);
+    const enabled = command.protected === 'toggle' ? !entry || !!entry.only : command.protected;
+    const updated = changeProtection(entry, hint, enabled, command.feature);
     const others = previous.tabs.filter(tab => tab.tabId !== command.target.tabId);
-    const value = { version: 1 as const, tabs: protectedValue ? [...others, { tabId: command.target.tabId, incognito: command.target.incognito }] : others };
+    const value = { version: 1 as const, tabs: updated ? [...others, updated] : others };
     if (value.tabs.length > 1000) return 'unavailable';
     const beforeWrite = generation;
     const written = await protections.save(value);
     const afterWrite = protections.getCurrent();
-    if (written.kind !== 'ready' || afterWrite?.state.kind !== 'ready' || !sameProtections(afterWrite.state.value, value)) { failProtection(command.target); return 'unavailable'; }
+    if (written.kind !== 'ready' || afterWrite?.state.kind !== 'ready' || !sameProtections(afterWrite.state.value, value)) { failProtection(command.target, command.feature); return 'unavailable'; }
     const settledGeneration = generation;
     const verified = await capability.read(hint);
     // Our save advances generation once. Any additional event or newer intent conflicts.
     if (!observation.isCurrent() || disposed || settledGeneration !== beforeWrite + 1 || generation !== settledGeneration || !sameReceipt(verified?.receipt, receipt)) {
-      failProtection(command.target); return 'conflict';
+      failProtection(command.target, command.feature); return 'conflict';
     }
-    if (runtime() !== 'ready') { failProtection(command.target); return 'unavailable'; }
-    if (protectionFailure !== 'pause-required' && protectionFailure && sameIdentity(protectionFailure, command.target)) protectionFailure = undefined;
+    if (runtime() !== 'ready') { failProtection(command.target, command.feature); return 'unavailable'; }
+    if (protectionFailure !== 'pause-required' && protectionFailure && sameIdentity(protectionFailure, command.target) &&
+      (!command.feature || protectionFailure.only === command.feature)) protectionFailure = undefined;
     return 'ok';
   }
   function getProtectedTabs(): readonly ProtectedIdentity[] | undefined {
     const phase = getStatus().phase;
-    if (phase !== 'active' && phase !== 'paused') return;
+    if (!tabControlsReady(phase)) return;
     const current = protections.getCurrent();
     return current?.state.kind === 'ready' ? current.state.value.tabs : undefined;
   }

@@ -14,7 +14,7 @@ function view(navigations: readonly CandidateNavigation[] = [navigation()], over
   return Object.freeze({ epoch, revision: 1, navigations: Object.freeze([...navigations]), blockedTabIds: Object.freeze([]), ...overrides });
 }
 function identity(relaxed = false) {
-  const compiled = compileDuplicateRules(relaxed ? [{ origin: 'https://example.com', ignoreQueryParameters: ['tracking'],
+  const compiled = compileDuplicateRules(relaxed ? [{ match: 'https://example.com', ignoreQueryParameters: ['tracking'],
     ignoreFragment: true, ignoreTrailingSlash: true, sortQueryParameters: true }] : []);
   if (compiled.kind !== 'ready') throw Error('invalid test rules');
   return compiled;

@@ -65,7 +65,7 @@ async function trial(fixture: boolean, run: (f: Trial) => Promise<void>, headed 
     const extensionId = new URL(worker.url()).host;
     const options = await context.newPage();
     await options.goto(`chrome-extension://${extensionId}/options/index.html`);
-    await expect(options.getByRole('status')).toContainText('disabled');
+    await expect(options.getByRole('status')).toContainText('are paused');
     await run({ context, options, worker, extensionId });
   } finally {
     await context?.close();
@@ -86,7 +86,7 @@ async function config(options: Page, title?: string, enabled = true) {
       duplicateRules: []
     }
   }), { origin, title, enabled });
-  await expect(options.getByRole('status')).toContainText(enabled ? 'enabled' : 'disabled');
+  await expect(options.getByRole('status')).toContainText(enabled ? 'are on' : 'are paused');
 }
 
 async function scenario(f: Trial, target = '/target') {
@@ -575,7 +575,7 @@ for (const mode of ['foreground', 'background', 'changed-url'] as const) {
       await f.options.evaluate(async origin => chrome.storage.local.set({ chromeReHomeConfig: {
         schemaVersion: 4, enabled: true, groupingRules: [{ enabled: true, pattern: origin + '/target', group: 'Target' }], duplicateRules: []
       } }), origin);
-      await expect(f.options.getByRole('status')).toContainText('enabled');
+      await expect(f.options.getByRole('status')).toContainText('are on');
       const token = await arm(f.options, 'placement:native-fulfilled:move:2', undefined, true,
         mode === 'background' ? undefined : await foregroundExpectation(f, setup.before, setup.source));
       const initial = await f.options.evaluate(async () => chrome.windows.getAll({ populate: true, windowTypes: ['normal'] }));

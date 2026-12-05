@@ -53,7 +53,7 @@ async function config(options: Page, title?: string, enabled = true) {
       duplicateRules: []
     }
   }), { origin, title, enabled });
-  await expect(options.getByRole('status')).toContainText(enabled ? 'enabled' : 'disabled');
+  await expect(options.getByRole('status')).toContainText(enabled ? 'are on' : 'are paused');
 }
 
 async function tabs(options: Page) {
@@ -415,7 +415,7 @@ async function protection(options: Page, tabId: number, value: boolean) {
   }, { tabId, value });
 }
 for (const protectedTab of ['winner', 'anchor', 'other'] as const) {
-  test(`production session protection on ${protectedTab} retains duplicates and native manual placement`, { tag: '@headed' }, async ({}, info) => fixture(async (context, options) => {
+  test(`production session protection on ${protectedTab} excludes that tab from comparison and preserves its manual placement`, { tag: '@headed' }, async ({}, info) => fixture(async (context, options) => {
     const anchor = await context.newPage(); await anchor.goto(origin + '/target'); const anchorId = await id(options, anchor);
     const other = await context.newPage(); await other.goto(origin + '/other'); const otherId = await id(options, other);
     await other.goto(origin + '/target');
@@ -427,9 +427,15 @@ for (const protectedTab of ['winner', 'anchor', 'other'] as const) {
     await options.evaluate(id => chrome.tabs.update(id, { active: true }), winnerId);
     await winner.getByRole('link').click();
     await expect.poll(async () => (await tabs(options)).find(t => t.id === winnerId)?.url).toBe(origin + '/target');
-    if (protectedTab !== 'winner') await expect.poll(async () => (await tabs(options)).find(t => t.id === winnerId)?.groupId).toBe(groupId);
-    else expect((await tabs(options)).find(t => t.id === winnerId)?.groupId).toBe(-1);
-    const after = await tabs(options); expect(after.some(t => t.id === anchorId)).toBe(true); expect(after.some(t => t.id === otherId)).toBe(true);
+    const eligibleAnchor = protectedTab === 'anchor' ? otherId : anchorId;
+    if (protectedTab !== 'winner') {
+      await expect.poll(async () => (await tabs(options)).some(tab => tab.id === eligibleAnchor)).toBe(false);
+    }
+    const after = await tabs(options);
+    expect(after.find(tab => tab.id === selectedId)?.groupId).toBe(protectedTab === 'anchor' ? groupId : -1);
+    expect(after.some(tab => tab.id === anchorId)).toBe(protectedTab !== 'other');
+    expect(after.some(tab => tab.id === otherId)).toBe(protectedTab !== 'anchor');
+    expect(after.find(tab => tab.id === winnerId)?.groupId).toBe(protectedTab === 'other' ? groupId : -1);
     expect(await options.evaluate(async () => (await chrome.runtime.sendMessage({ kind: 'get-status' })).status.target)).toBeUndefined();
     const allowedIncognito = await options.evaluate(() => new Promise<boolean>(resolve => chrome.extension.isAllowedIncognitoAccess(resolve)));
     const evidence = { version: context.browser()!.version(), protectedTab, selectedId, winnerId, anchorId, otherId, groupId, allowedIncognito, after };
