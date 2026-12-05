@@ -35,9 +35,12 @@ test('mount uses stable native controls, text content, and removes subscriptions
   expect(elements.pause.disabled).toBe(false); mounted.dispose(); expect(calls).toContain('detach'); expect(elements.processing.events.size).toBe(0);
 });
 
-test('pending mutation displays applying rather than claiming the previous active state',()=>{
-  const view=createPopupView({...state('active'),busy:true,message:'Applying change…'});
-  expect(view.heading).toBe('Applying change…'); expect(view.description).not.toMatch(/are active/);
+test('pending mutation keeps the last verified phase visible and blocks further input',()=>{
+  const view=createPopupView({...state('paused',false),busy:true});
+  expect(view.heading).toBe('Paused');
+  expect(view.description).toMatch(/paused/);
+  expect(view.message).toBe('');
+  expect(view.processingDisabled).toBe(true);
 });
 
 test('failed first connection shows reconnect guidance without claiming an available Pause', () => {

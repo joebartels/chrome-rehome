@@ -46,10 +46,11 @@ test('disconnect clears target and truthful state, retains safe Pause, and never
   expect(s.controller.getState().status?.phase).toBe('unavailable'); expect(s.controller.getState().target).toBeUndefined();
   expect(s.controller.getState().message).not.toContain('secret'); s.controller.dispose();
 });
-test('older responses and disposed operations do not publish; event hints clear stale receipts', async () => {
+test('older responses and disposed operations do not publish; event hints prevent use of stale receipts', async () => {
   const s=setup(); await s.controller.refresh(); const old=deferred<ControlReply>(); s.client.getStatus.mockImplementationOnce(() => old.promise);
   const refresh=s.controller.refresh(); s.state(status('active',2)); await s.controller.refresh(); old.resolve(reply(status())); await refresh;
-  expect(s.controller.getState().status?.phase).toBe('active'); s.notify(); expect(s.controller.getState().target).toBeUndefined();
+  expect(s.controller.getState().status?.phase).toBe('active'); s.notify(); expect(s.controller.getState().targetChecking).toBe(true);
+  await s.controller.protect(true); expect(s.client.setTabProtected).not.toHaveBeenCalled();
   s.controller.dispose(); const snapshot=s.controller.getState(); await Promise.resolve(); expect(s.controller.getState()).toEqual(snapshot); expect(s.detach).toHaveBeenCalledOnce();
 });
 test('conflict and changed worker replies never report success or replay commands', async () => {
@@ -107,5 +108,21 @@ test('feature edits while paused use the displayed value and never resume proces
   await s.controller.refresh();
   await s.controller.setFeature('groupingEnabled', false);
   expect(s.client.editSettings).toHaveBeenCalledTimes(1);
+  s.controller.dispose();
+});
+
+test('switch verification keeps the confirmed phase and tab visible through status hints', async () => {
+  const s = setup();
+  await s.controller.refresh();
+  const phases: string[] = [];
+  const targets: unknown[] = [];
+  s.controller.subscribe(state => {
+    phases.push(createPopupView(state).heading);
+    targets.push(state.target);
+  });
+  await s.controller.setEnabled(true);
+  expect(new Set(phases)).toEqual(new Set(['Paused', 'Active']));
+  expect(targets.every(value => value !== undefined)).toBe(true);
+  expect(s.controller.getState().busy).toBe(false);
   s.controller.dispose();
 });

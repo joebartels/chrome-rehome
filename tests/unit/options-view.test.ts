@@ -47,12 +47,13 @@ describe('options status', () => {
     let enabled = false;
     let teardown!: () => void;
     const write = vi.fn(async () => {});
-    vi.stubGlobal('document', { getElementById: (id: string) => id === 'status-heading' ? target.heading : id === 'status-message' ? target.message : null });
+    const version = { textContent: '' };
+    vi.stubGlobal('document', { getElementById: (id: string) => id === 'extension-version' ? version : id === 'status-heading' ? target.heading : id === 'status-message' ? target.message : null });
     vi.stubGlobal('window', { addEventListener: (name: string, listener: () => void) => {
       expect(name).toBe('pagehide');
       teardown = listener;
     } });
-    vi.stubGlobal('chrome', { storage: {
+    vi.stubGlobal('chrome', { runtime: { getManifest: () => ({ version: '3.2.1' }) }, storage: {
       local: { get: async () => ({ chromeReHomeConfig: { schemaVersion: 4, enabled, groupingRules: [], duplicateRules: [] } }), set: write },
       onChanged: {
         addListener: (listener: (changes: Record<string, unknown>, area: string) => void) => { listeners.add(listener); },
@@ -60,6 +61,7 @@ describe('options status', () => {
       },
     } });
     await import('../../src/options/index');
+    expect(version.textContent).toBe('Version 3.2.1');
     await vi.waitFor(() => expect(target.message.textContent).toContain('are paused'));
     enabled = true;
     for (const listener of listeners) listener({ chromeReHomeConfig: {} }, 'local');

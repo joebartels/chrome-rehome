@@ -44,13 +44,17 @@ export function createPopupController(deps: {
   async function refresh(): Promise<void> {
     if (disposed) return;
     const request = ++reads;
+    // Keep the last verified values visible; commands cannot use a target during this read.
     publish({ ...state, connection: 'checking', message: state.connection === 'unavailable' ? '' : state.message,
-      ...(state.status ? { status: { ...state.status, phase: 'checking' } } : {}), target: undefined, targetChecking: true });
+      targetChecking: true });
     const current = () => !disposed && reads === request;
     // The global read must render without waiting for document/selection lookup.
     const globalRead = deps.client.getStatus().then(reply => {
       if (!current()) return;
-      if (state.status?.version.workerId === reply.status.version.workerId && state.status.version.revision > reply.status.version.revision) return;
+      if (state.status?.version.workerId === reply.status.version.workerId && state.status.version.revision > reply.status.version.revision) {
+        publish({ ...state, connection: 'connected' });
+        return;
+      }
       publish({ ...state, connection: 'connected', status: global(reply.status) });
     }).catch(() => { if (current()) unavailable(); });
     try {
@@ -64,7 +68,7 @@ export function createPopupController(deps: {
       const receipt = reply?.status.target?.receipt;
       const matches = hint && receipt && receipt.tabId === hint.tabId && receipt.windowId === hint.windowId && receipt.incognito === hint.incognito;
       const version = reply?.status.version;
-      if (reply && matches && version?.workerId === state.status?.version.workerId && version!.revision >= state.status!.version.revision) {
+      if (state.connection === 'connected' && reply && matches && version?.workerId === state.status?.version.workerId && version!.revision >= state.status!.version.revision) {
         publish({ ...state, status: global(reply.status), target: Object.freeze({ ...reply.status.target!, receipt: Object.freeze({ ...receipt! }) }), targetChecking: false, targetTitle: selected?.title });
       } else publish({ ...state, target: undefined, targetChecking: false });
     } catch {
@@ -75,7 +79,7 @@ export function createPopupController(deps: {
   async function mutate(send: () => Promise<ControlReply>, expected: ControlVersion): Promise<void> {
     const id = ++operation;
     ++reads;
-    publish({ ...state, busy: true, target: undefined, message: 'Applying change…' });
+    publish({ ...state, busy: true, message: '' });
     try {
       const reply = await send();
       if (disposed || id !== operation) return;
@@ -97,27 +101,28 @@ export function createPopupController(deps: {
     subscribe(listener: (state: PopupState) => void) { listeners.add(listener); listener(state); return () => { listeners.delete(listener); }; },
     refresh,
     async setEnabled(enabled: boolean): Promise<void> {
-      if (disposed || state.busy || !state.status || enabled && state.status.phase !== 'paused') return;
+      if (disposed || state.busy || !state.status || enabled && (state.connection !== 'connected' || state.status.phase !== 'paused')) return;
       const expected = state.status.version;
       await mutate(() => deps.client.setEnabled(expected, enabled), expected);
     },
     async setFeature(feature: Feature, after: boolean): Promise<void> {
       const status = state.status;
-      if (disposed || state.busy || !status?.features || !tabControlsReady(status.phase)) return;
+      if (disposed || state.busy || state.connection !== 'connected' || !status?.features || !tabControlsReady(status.phase)) return;
       const before = status.features[feature];
       if (before === after) return;
       await mutate(() => deps.client.editSettings({ kind: 'feature', feature, before, after }), status.version);
     },
     async protect(value: boolean, feature?: ExceptionFeature): Promise<void> {
-      if (disposed || state.busy || !state.status || !tabControlsReady(state.status.phase) || !state.target) return;
+      if (disposed || state.busy || state.targetChecking || !state.status || !tabControlsReady(state.status.phase) || !state.target) return;
       const expected = state.status.version;
       const receipt = state.target.receipt;
       const id = ++operation;
+      const selectionRead = reads;
       publish({ ...state, busy: true });
       try {
         const hint = await deps.currentTarget();
         if (disposed || id !== operation) return;
-        if (!state.target || state.target.receipt !== receipt || !hint || hint.tabId !== receipt.tabId || hint.windowId !== receipt.windowId || hint.incognito !== receipt.incognito) {
+        if (reads !== selectionRead || !state.target || state.target.receipt !== receipt || !hint || hint.tabId !== receipt.tabId || hint.windowId !== receipt.windowId || hint.incognito !== receipt.incognito) {
           publish({ ...state, message: 'Current tab changed. Review the refreshed tab before trying again.' });
           await refresh(); return;
         }

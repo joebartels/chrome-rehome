@@ -19,6 +19,7 @@ main { max-width: 72rem; margin: 2.5rem auto 4rem; padding: 0 1.5rem; }
 .masthead { @apply flex-wrap justify-between gap-2 pb-4; border-bottom: 1px solid var(--line); }
 h1 { font-size: 1.55rem; letter-spacing: -.045em; }
 h2 { font-size: 1.15rem; letter-spacing: -.025em; }
+.version { margin-top: 1.5rem; color: var(--muted); font-size: .85rem; }
 #status-message { color: var(--muted); font-size: .875rem; padding-top: .7rem; }
 .feedback { @apply gap-2; color: var(--muted); font-size: .875rem; }
 section { margin-top: 1.6rem; }

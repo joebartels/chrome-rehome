@@ -19,16 +19,16 @@ export function createPopupView(state: PopupState) {
   return {
     phase,
     ready,
-    heading: state.busy ? 'Applying change…' : copy[0]!,
-    description: state.busy ? 'Verifying the requested change. Already issued browser actions may finish.' : copy[1]!,
+    heading: copy[0]!,
+    description: copy[1]!,
     message: state.message,
     pauseDisabled,
-    processingDisabled: state.busy || !ready,
-    protectionDisabled: state.busy || !ready || !state.target,
+    processingDisabled: state.busy || state.connection === 'checking' || !ready,
+    protectionDisabled: state.busy || state.targetChecking || !ready || !state.target,
     skipGrouping: !!state.target?.protected && state.target.only !== 'allowDuplicates',
     allowDuplicates: !!state.target?.protected && state.target.only !== 'skipGrouping',
     targetMessage: state.target ? automatic
-      : state.targetChecking ? 'Checking the selected tab…' : 'Tab protection is unavailable on this page.',
+      : state.targetChecking ? '' : 'Tab protection is unavailable on this page.',
     severity: phase === 'unavailable' || phase === 'blocked' ? 'error' : 'info',
   };
 }
@@ -45,26 +45,43 @@ export function mountPopup(elements: Elements, controller: Controller) {
     elements.tabTitle.hidden = !elements.tabTitle.textContent;
     elements.tabTitle.title = elements.tabTitle.textContent;
     elements.heading.textContent = view.heading;
-    elements.heading.dataset.phase = state.busy ? 'checking' : view.phase;
+    elements.heading.dataset.phase = view.phase;
+    elements.heading.setAttribute('aria-busy', String(state.busy));
     elements.description.textContent = view.description;
     elements.description.hidden = view.phase !== 'idle' && view.severity !== 'error';
     elements.message.textContent = view.message;
     elements.message.dataset.severity = view.severity;
-    elements.targetMessage.textContent = view.targetMessage;
-    elements.pause.disabled = view.pauseDisabled;
-    elements.pause.hidden = view.ready || !state.status || state.busy;
-    elements.processing.disabled = view.processingDisabled;
+    if (!state.targetChecking) elements.targetMessage.textContent = view.targetMessage;
+    elements.pause.disabled = !state.status;
+    elements.pause.setAttribute('aria-disabled', String(view.pauseDisabled));
+    elements.pause.hidden = view.ready || !state.status;
+    const pending = state.busy || state.connection === 'checking';
+    elements.processing.disabled = !view.ready;
+    elements.processing.setAttribute('aria-disabled', String(view.processingDisabled));
     elements.processing.setAttribute('aria-checked', String(state.status?.savedEnabled === true));
     for (const feature of ['groupingEnabled', 'deduplicationEnabled'] as const) {
-      elements[feature].disabled = state.busy || !view.ready || !state.status?.features;
+      elements[feature].disabled = !view.ready || !state.status?.features;
+      elements[feature].setAttribute('aria-disabled', String(pending || elements[feature].disabled));
       elements[feature].setAttribute('aria-checked', String(state.status?.features?.[feature] === true));
     }
     for (const feature of ['skipGrouping', 'allowDuplicates'] as const) {
-      elements[feature].disabled = view.protectionDisabled;
-      elements[feature].checked = view[feature];
-      elements[feature].setAttribute('aria-busy', String(state.targetChecking || state.busy));
+      elements[feature].disabled = !view.ready || !state.target;
+      elements[feature].setAttribute('aria-disabled', String(view.protectionDisabled));
+      if (!state.busy && !state.targetChecking) elements[feature].checked = view[feature];
+      elements[feature].setAttribute('aria-busy', String((state.targetChecking || state.busy) && view.ready && !!state.target));
     }
   });
+  // Native disabled is for unavailable controls. A pending verification keeps focus
+  // and appearance stable while preventing another activation, including by keyboard.
+  const guardPending = (event: Event) => {
+    if ((event.currentTarget as HTMLElement).getAttribute('aria-disabled') === 'true') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
+  const controls = [elements.pause, elements.processing, elements.groupingEnabled, elements.deduplicationEnabled,
+    elements.skipGrouping, elements.allowDuplicates];
+  for (const control of controls) control.addEventListener('click', guardPending, true);
   const bindings: [HTMLElement, string, () => void][] = [
     [elements.pause, 'click', () => { void controller.setEnabled(false); }],
     [elements.processing, 'click', () => { void controller.setEnabled(elements.processing.getAttribute('aria-checked') !== 'true'); }],
@@ -76,5 +93,5 @@ export function mountPopup(elements: Elements, controller: Controller) {
     [elements.settings, 'click', () => { void controller.openSettings(); }],
   ];
   for (const [element, name, listener] of bindings) element.addEventListener(name, listener);
-  return { dispose() { detach(); for (const [element, name, listener] of bindings) element.removeEventListener(name, listener); controller.dispose(); } };
+  return { dispose() { detach(); for (const control of controls) control.removeEventListener('click', guardPending, true); for (const [element, name, listener] of bindings) element.removeEventListener(name, listener); controller.dispose(); } };
 }
