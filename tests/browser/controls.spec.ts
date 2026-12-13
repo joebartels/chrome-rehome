@@ -57,6 +57,10 @@ test('popup page prepares manual protection while paused, toggles global process
   await popup.keyboard.press('Tab'); await expect(popup.getByRole('switch',{name:'Auto-grouping tabs',exact:true})).toBeFocused();
   await popup.keyboard.press('Shift+Tab'); await expect(popup.getByRole('switch',{name:'Processing',exact:true})).toBeFocused();
   expect(await popup.getByRole('switch',{name:'Processing',exact:true}).evaluate(element=>getComputedStyle(element).outlineStyle)).toBe('solid');
+  const header = await popup.locator('.masthead').evaluate(element => ({
+    content: element.scrollWidth, available: element.clientWidth,
+  }));
+  expect(header.content).toBeLessThanOrEqual(header.available);
   expect(await popup.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await screenshot(popup,info,'enlarged-keyboard');
 }));
