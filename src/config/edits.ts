@@ -4,6 +4,7 @@ export type RuleList = 'groupingRules' | 'duplicateRules';
 export type Feature = 'groupingEnabled' | 'deduplicationEnabled';
 export type SavedRule = Config[RuleList][number];
 export type SettingsEdit =
+  | Readonly<{ kind: 'replace'; before: Config; after: Config }>
   | Readonly<{ kind: 'feature'; feature: Feature; before: boolean; after: boolean }>
   | Readonly<{ kind: 'insert'; list: RuleList; rule: SavedRule; beforeId: string | null }>
   | Readonly<{ kind: 'update'; list: RuleList; before: SavedRule; after: SavedRule }>
@@ -24,6 +25,13 @@ function parseRow(list: RuleList, raw: unknown): SavedRule | undefined {
 export function parseSettingsEdit(value: unknown): SettingsEdit | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
   const raw = value as Record<string, unknown>;
+  if (raw.kind === 'replace') {
+    if (!exact(raw, ['kind', 'before', 'after']) || raw.before === undefined || raw.after === undefined) return;
+    const before = parseConfig(raw.before);
+    const after = parseConfig(raw.after);
+    if (before.kind === 'ready' && after.kind === 'ready') return { kind: 'replace', before: before.config, after: after.config };
+    return;
+  }
   if (raw.kind === 'feature') {
     if (!exact(raw, ['kind', 'feature', 'before', 'after']) ||
       (raw.feature !== 'groupingEnabled' && raw.feature !== 'deduplicationEnabled') ||
@@ -81,6 +89,13 @@ type EditResult = { kind: 'ok'; config: Config } | { kind: 'conflict' | 'invalid
 
 // Each operation carries its own precondition. Unrelated rows, feature switches and master pause survive.
 export function applySettingsEdit(current: Config, edit: SettingsEdit): EditResult {
+  if (edit.kind === 'replace') {
+    // Processing belongs to the destination profile and its Pause/Resume control.
+    const replacement = { ...edit.after, enabled: current.enabled };
+    if (sameSettings(current, replacement)) return { kind: 'ok', config: current };
+    if (!sameSettings(current, edit.before)) return { kind: 'conflict' };
+    return { kind: 'ok', config: replacement };
+  }
   if (edit.kind === 'feature') {
     if (current[edit.feature] === edit.after) return { kind: 'ok', config: current };
     if (current[edit.feature] !== edit.before) return { kind: 'conflict' };

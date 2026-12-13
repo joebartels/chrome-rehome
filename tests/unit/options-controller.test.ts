@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { createControlService } from '../../src/background/controls';
-import { applySettingsEdit, type SettingsEdit } from '../../src/config/edits';
+import { applySettingsEdit, parseSettingsEdit, type SettingsEdit } from '../../src/config/edits';
 import { createConfigRepository } from '../../src/config/repository';
 import type { Config } from '../../src/config/schema';
 import { createOptionsController, type EditWriter } from '../../src/options/controller';
@@ -52,6 +52,24 @@ test('incomplete and invalid rows remain local; independent valid edits autosave
   expect(h.raw.groupingRules.at(-1)).toMatchObject({ id, group: 'Example', pattern: 'https://example.org/*' });
   editor.dispose();
 });
+
+test.each([false, true])('a whole-settings import checks the reviewed destination and preserves Processing=%s', async enabled => {
+  const h = harness();
+  const after = { ...settings, enabled:!enabled, groupingRules:[news], groupingEnabled:false };
+  const edit = { kind:'replace', before:settings, after } as const;
+  expect(parseSettingsEdit(edit)).toEqual(edit);
+  for (const malformed of [undefined, null, {}, {...after, groupingRules:[{}]}, {schemaVersion:99}]) {
+    expect(parseSettingsEdit({...edit, after:malformed})).toBeUndefined();
+  }
+  await h.worker.initialize();
+  h.external({...settings, enabled, deduplicationEnabled:false});
+  expect((await h.worker.handle({kind:'edit-settings', edit})).kind).toBe('conflict');
+  expect(h.raw.groupingRules).toEqual(settings.groupingRules);
+  const reviewed = { ...edit, before:h.raw };
+  expect((await h.worker.handle({kind:'edit-settings', edit:reviewed})).kind).toBe('ok');
+  expect(h.raw).toEqual({...after, enabled});
+  expect((await h.worker.handle({kind:'edit-settings', edit:reviewed})).kind).toBe('ok');
+});
 test('stale editors merge different rows; incompatible edits to the same row stay local until explicitly discarded', async () => {
   const h = harness();
   const first = h.open(); const second = h.open(); await Promise.all([first.ready, second.ready]);
@@ -68,6 +86,26 @@ test('stale editors merge different rows; incompatible edits to the same row sta
   second.discardRow('groupingRules', 'work');
   expect(second.getState().draft?.groupingRules[0]?.group).toBe('Work A');
   first.dispose(); second.dispose();
+});
+
+test('a failed import requires fresh confirmation and cannot retry over a new draft', async () => {
+  const h = harness();
+  let fail = true;
+  const editor = h.open(async edit => {
+    if (fail) { fail = false; return 'unavailable'; }
+    return h.persist(edit);
+  });
+  await editor.ready;
+  const backup = { ...settings, groupingRules: [news] };
+  await editor.replaceSettings(settings, backup);
+  const draft = editor.addRow('groupingRules');
+  await editor.retry();
+  expect(h.raw).toEqual(settings);
+  expect(editor.getState().canRetry).toBe(false);
+  await editor.removeRow('groupingRules', draft);
+  await editor.replaceSettings(settings, backup);
+  expect(h.raw).toEqual(backup);
+  editor.dispose();
 });
 test('delete and undo restore the affected rule at its saved priority and preserve independent edits', async () => {
   const h = harness(); const editor = h.open(); await editor.ready;

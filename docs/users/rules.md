@@ -12,6 +12,12 @@ An incomplete new rule stays local to its settings page. When an existing rule i
 
 The trash button removes the rule, policy or session exception represented by its row. The browser tab stays open. **Undo** briefly restores the removed entry. See the [manual checkpoints](../testing/settings-checkpoints.md) for examples.
 
+## Back up or transfer settings
+
+In **Settings → Backup and restore**, choose **Export JSON** to download `chromerehome-config.json`. The file contains your saved rules in priority order, duplicate policies, and feature switches. Finish any edits you want to include. Tab history, session exceptions, and preview inputs stay in the source profile.
+
+In the destination profile, choose **Import JSON** and select the file. Review the rule counts, then choose **Replace settings** to apply the backup or **Cancel** to keep the current settings. Import replaces the destination’s rule lists and feature switches in one save. The destination keeps its own **Processing** switch, so you can preview the rules in a fresh profile before turning processing on in the popup.
+
 ## Grouping rules
 
 Choose **Add rule**, enter a URL pattern in **Applies to**, and enter a group name. The description under the field shows which pages will join that group. For a homepage, **Use entire site** expands the rule to all paths on the same scheme, hostname and port. The first enabled matching rule wins. Use the arrows to put a specific rule above a broader one.

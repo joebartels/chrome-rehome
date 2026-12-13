@@ -25,7 +25,7 @@ Choose **Refresh status** to reconnect or read the current status. Refresh does 
 
 If status is available but readiness could not be verified, **Pause processing** may establish a verified paused state after an ordinary storage or target failure. Startup verification failures can remain unavailable for that background worker. Check the settings page for an invalid configuration, unavailable storage, or a configuration requiring a newer extension.
 
-Keep any unsaved rule edits before reloading the settings page. If stored settings are invalid or unsupported, preserve the stored data and report the exact message with sanitized reproduction steps; there is no backup/import control in the editor. If the message says the configuration requires a newer extension, update ChromeReHome. Do not hand-edit version fields to bypass the check.
+Keep any unsaved rule edits before reloading the settings page. [Backup and restore](../users/rules.md#back-up-or-transfer-settings) is available when Settings can read the current configuration. If stored settings are invalid or unsupported, preserve the data and report the exact message with sanitized reproduction steps. If the message says the configuration requires a newer extension, update ChromeReHome. Do not hand-edit version fields to bypass the check.
 
 ## The popup says Recovery blocked
 

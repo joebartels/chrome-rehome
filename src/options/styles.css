@@ -90,6 +90,8 @@ textarea { resize: vertical; display: block; }
 .preview { margin-top: 1.5rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); padding: .65rem .85rem; }
 summary { font-weight: 650; cursor: pointer; }
 .preview-results { margin-top: .5rem; overflow-wrap: anywhere; }
+.backup-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+#backup-message:not(:empty) { margin: .6rem 0; }
 .sr-only { @apply sr-only; }
 @media (max-width: 700px) {
   main { margin-top: 1rem; padding: 0 .75rem; }
