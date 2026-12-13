@@ -60,6 +60,13 @@ test.each(['ftp://example.com/a', 'file:///tmp/a', 'mailto:user@example.com', 'd
 test.each(['localhost:3000/a', '[::1]:8443/path', '*.example.com/docs/*', 'example.com/a?return=http://other.test'])(
   'recognizes a scheme-less authority in %s', input => expect(withDefaultHttps(input)).toBe('https://' + input));
 
+test('requires a single hostname in shorthand while accepting spaces in a page path', () => {
+  expect(withDefaultHttps('bad url')).toBe('bad url');
+  expect(withDefaultHttps('bad host/docs')).toBe('bad host/docs');
+  expect(withDefaultHttps('//bad host/docs')).toBe('//bad host/docs');
+  expect(withDefaultHttps('example.com/my docs')).toBe('https://example.com/my docs');
+});
+
 test('a hostname wildcard covers homepages and a site policy keeps different paths distinct', () => {
   const targets = ['https://example.com*','https://example.com/*'].map(readPolicyTarget);
   expect(describePolicyTarget(targets[0]!)).toEqual({summary:'Homepages on hosts matching example.com*'});

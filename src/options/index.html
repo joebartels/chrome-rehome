@@ -55,6 +55,20 @@
             <p id="preview-grouping"></p><p id="preview-duplicate-left"></p><p id="preview-duplicate-right"></p><p id="preview-comparison"></p><p id="preview-explanation"></p>
           </div>
         </details>
+        <section class="backup" aria-labelledby="backup-heading">
+          <h2 id="backup-heading">Backup and restore</h2>
+          <p class="hint">Transfer saved rules and feature settings between Chrome profiles.</p>
+          <div class="backup-buttons">
+            <button type="button" id="export-json">Export JSON</button>
+            <button type="button" id="import-json">Import JSON</button>
+            <input type="file" id="backup-file" accept=".json,application/json" hidden>
+          </div>
+          <p id="backup-message" aria-live="polite"></p>
+          <div class="backup-buttons" id="backup-confirm" hidden>
+            <button type="button" id="replace-settings">Replace settings</button>
+            <button type="button" id="cancel-import">Cancel</button>
+          </div>
+        </section>
       </div>
       <footer class="version" id="extension-version"></footer>
     </main>
@@ -65,6 +79,7 @@
             <input type="checkbox" name="enabled">
             <div class="order"><button type="button" name="up">↑</button><button type="button" name="down">↓</button></div>
             <input type="text" name="match" spellcheck="false" autocomplete="off" required maxlength="2048">
+            <label class="subpages" hidden><input type="checkbox" name="includeSubpages">Include subpages</label>
             <div class="target-help field-feedback"><small class="target-summary"></small><button type="button" class="whole-site" hidden>Use entire site</button></div>
           </div>
           <div class="action">

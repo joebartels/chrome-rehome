@@ -61,6 +61,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 1rem; height: 1rem; m
 .match input[type=text] { font-family: ui-monospace, monospace; font-size: .9rem; }
 .field-feedback { display: block; font-size: .85rem; line-height: 1.45; min-block-size: 1lh; overflow-wrap: anywhere; }
 .target-help { grid-column: 3; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .5rem; }
+.subpages { grid-column: 3; display: inline-flex; align-items: center; justify-self: start; gap: .45rem; padding-top: .2rem; font-size: .9rem; }
 .whole-site { color: var(--accent); padding: 0 .2rem; min-height: 0; border: 0; text-decoration: underline; font: inherit; }
 .rule .action { align-items: flex-start; align-content: flex-start; }
 .group-as { flex: 1; grid-template-columns: auto minmax(0, 1fr); }
@@ -89,6 +90,8 @@ textarea { resize: vertical; display: block; }
 .preview { margin-top: 1.5rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); padding: .65rem .85rem; }
 summary { font-weight: 650; cursor: pointer; }
 .preview-results { margin-top: .5rem; overflow-wrap: anywhere; }
+.backup-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+#backup-message:not(:empty) { margin: .6rem 0; }
 .sr-only { @apply sr-only; }
 @media (max-width: 700px) {
   main { margin-top: 1rem; padding: 0 .75rem; }

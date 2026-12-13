@@ -5,6 +5,7 @@ import { createOptionsController, type EditorState, type EditWriter, type RuleLi
 import { mountExceptions } from './exceptions-view';
 import { previewDraft, type DuplicatePreview } from './model';
 import { createRuleRow } from './rows';
+import { mountBackup } from './backup';
 
 type Controller = ReturnType<typeof createOptionsController>;
 type Elements = { heading: Pick<HTMLElement, 'textContent'>; message: Pick<HTMLElement, 'textContent' | 'dataset'>; editor?: HTMLElement };
@@ -133,6 +134,7 @@ function createEditorView(root: HTMLElement, controller: Controller) {
   const renderGrouping = mountList(root, 'groupingRules', controller);
   const renderDuplicates = mountList(root, 'duplicateRules', controller);
   const renderPreview = mountPreview(root, controller);
+  const renderBackup = mountBackup(root, controller);
   const message = document.querySelector<HTMLElement>('#editor-message')!;
   const retry = document.querySelector<HTMLButtonElement>('#retry')!;
   const undo = document.querySelector<HTMLButtonElement>('#undo')!;
@@ -151,7 +153,7 @@ function createEditorView(root: HTMLElement, controller: Controller) {
     message.dataset.severity = state.canRetry || state.conflict ? 'error' : 'info';
     retry.hidden = !state.canRetry; undo.hidden = !state.canUndo;
     retry.disabled = undo.disabled = state.busy;
-    renderGrouping(state); renderDuplicates(state); renderPreview(state);
+    renderGrouping(state); renderDuplicates(state); renderPreview(state); renderBackup(state);
   }
   return { render, dispose() { clearTimeout(messageTimer); } };
 }

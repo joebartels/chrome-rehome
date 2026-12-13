@@ -1,45 +1,44 @@
 import { test as base, chromium, expect, type BrowserContext, type Page } from '@playwright/test';
-import { access, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import validV3 from '../fixtures/config/valid-v3.json' with { type: 'json' };
 import type { Config } from '../../src/config/schema';
 
 type Editor = { context: BrowserContext; page: Page; url: string; errors: string[] };
-const test = base.extend<{ editor: Editor }>({
-  editor: async ({}, use) => {
-    const extension = resolve('dist');
-    await access(join(extension, 'manifest.json'));
-    const profile = await mkdtemp(join(tmpdir(), 'chromerehome-editor-'));
-    let context: BrowserContext | undefined;
-    try {
-      context = await chromium.launchPersistentContext(profile, {
-        channel: 'chromium',
-        headless: true,
-        args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-      });
-      const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
-      const errors: string[] = [];
-      context.on('page', (page) =>
-        page.on('pageerror', (error) => {
-          errors.push(error.message);
-        }),
-      );
-      const page = await context.newPage();
-      const url = `chrome-extension://${new URL(worker.url()).host}/options/index.html`;
-      await page.goto(url);
-      await expect(page.getByRole('status')).toContainText('are paused');
-      await context.route('https://editor.test/**', (route) =>
-        route.fulfill({ contentType: 'text/html', body: '<title>Editor fixture</title>' }),
-      );
-      await use({ context, page, url, errors });
-      expect(errors).toEqual([]);
-    } finally {
-      await context?.close();
-      await rm(profile, { recursive: true, force: true });
-    }
-  },
-});
+async function isolatedEditor({}, use: (editor: Editor) => Promise<void>) {
+  const extension = resolve('dist');
+  await access(join(extension, 'manifest.json'));
+  const profile = await mkdtemp(join(tmpdir(), 'chromerehome-editor-'));
+  let context: BrowserContext | undefined;
+  try {
+    context = await chromium.launchPersistentContext(profile, {
+      channel: 'chromium',
+      headless: true,
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    });
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    const errors: string[] = [];
+    context.on('page', (page) =>
+      page.on('pageerror', (error) => {
+        errors.push(error.message);
+      }),
+    );
+    const page = await context.newPage();
+    const url = `chrome-extension://${new URL(worker.url()).host}/options/index.html`;
+    await page.goto(url);
+    await expect(page.getByRole('status')).toContainText('are paused');
+    await context.route('https://editor.test/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>Editor fixture</title>' }),
+    );
+    await use({ context, page, url, errors });
+    expect(errors).toEqual([]);
+  } finally {
+    await context?.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+}
+const test = base.extend<{ editor: Editor; destination: Editor }>({ editor: isolatedEditor, destination: isolatedEditor });
 const empty = {
   schemaVersion: 5,
   enabled: false,
@@ -86,6 +85,79 @@ async function tabs(page: Page) {
 async function openPreview(page: Page) {
   await page.getByText('Test a URL', { exact: true }).click();
 }
+
+test('exports saved settings and imports the downloaded JSON in another profile', async ({
+  editor: {page}, destination: {page: target},
+}) => {
+  await seed(page, { ...empty, enabled: true });
+  await addGroup(page, 'editor.test/project', 'Project');
+  await group(page).getByRole('checkbox', {name:/include subpages/i}).check();
+  await saved(page);
+  await addGroup(page, 'editor.test/*', 'Other');
+  await addPolicy(page, 'editor.test/project/*');
+  await page.getByRole('switch', {name:'Tab de-duplication'}).uncheck();
+  await saved(page);
+  const source = await stored(page);
+  await addGroup(target, 'old.test/*', 'Old');
+  const original = await stored(target);
+  const exportButton = page.getByRole('button', {name:'Export JSON'});
+  await expect(exportButton).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), exportButton.click()]);
+  const path = (await download.path())!;
+  expect(download.suggestedFilename()).toMatch(/\.json$/);
+  expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(source);
+  const choose = async () => {
+    const [picker] = await Promise.all([target.waitForEvent('filechooser'), target.getByRole('button', {name:'Import JSON'}).click()]);
+    await picker.setFiles(path);
+    await expect(target.getByRole('button', {name:'Replace settings'})).toBeVisible();
+  };
+  await choose();
+  expect(await stored(target)).toEqual(original);
+  await target.getByRole('button', {name:'Cancel', exact:true}).click();
+  expect(await stored(target)).toEqual(original);
+  await choose();
+  await target.getByRole('button', {name:'Replace settings'}).click();
+  await expect.poll(() => stored(target)).toEqual({ ...source, enabled:false });
+  await target.reload();
+  await expect(group(target).getByRole('checkbox', {name:/include subpages/i})).toBeChecked();
+  await expect(duplicate(target).getByLabel(/Applies to$/i)).toHaveValue('https://editor.test/project/*');
+});
+
+test('import rejects malformed and newer backups before offering replacement', async ({editor:{page}}) => {
+  await addGroup(page);
+  const original = await stored(page);
+  for (const [text, message] of [
+    ['{', /valid JSON/i], ['{"schemaVersion":999}', /newer/i],
+    [JSON.stringify({...original, groupingRules:[{}]}), /invalid|requires/i],
+  ] as const) {
+    await page.locator('#backup-file').setInputFiles({name:'backup.json', mimeType:'application/json', buffer:Buffer.from(text)});
+    await expect(page.locator('#backup-message')).toHaveText(message);
+    await expect(page.getByRole('button', {name:'Replace settings'})).toHaveCount(0);
+    expect(await stored(page)).toEqual(original);
+  }
+});
+
+test('import protects unsaved edits and requires a fresh review after saved settings change', async ({editor:{page}}) => {
+  await addGroup(page);
+  await addGroupButton(page).click();
+  const file = {name:'backup.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(validV3))};
+  await page.locator('#backup-file').setInputFiles(file);
+  const replace = page.getByRole('button', {name:'Replace settings'});
+  await expect(replace).toBeVisible();
+  await expect(replace).toBeDisabled();
+  await expect(page.locator('#backup-message')).toContainText('unsaved');
+  await group(page, 2).getByRole('button', {name:/Delete grouping rule/}).click();
+  await expect(replace).toBeEnabled();
+  const changed = { ...empty, deduplicationEnabled:false };
+  await seed(page, changed);
+  await expect(page.locator('#backup-message')).toContainText('changed');
+  await expect(replace).toHaveCount(0);
+  expect(await stored(page)).toEqual(changed);
+  await page.locator('#backup-file').setInputFiles(file);
+  await replace.click();
+  await expect.poll(() => stored(page)).toMatchObject({enabled:false, schemaVersion:5,
+    groupingRules:[{id:'group-1'}, {id:'group-2'}], duplicateRules:[{id:'policy-1'}]});
+});
 
 test('keyboard edits keep the caret, commit on Enter or blur, and preserve ordered rules on reload', async ({
   editor: { page },
@@ -201,6 +273,50 @@ test('grouping describes Applies to while typing and saves the explicit whole-si
   await openPreview(page);
   await page.getByLabel('URL to preview', {exact:true}).fill('https://editor.test/new#section');
   await expect(page.locator('#preview-grouping')).toContainText('Reading');
+});
+
+test('Include subpages persists one rule and agrees with live grouping at path boundaries', async ({editor:{context, page}}) => {
+  const base = 'https://editor.test/team/project';
+  await seed(page, { ...empty, enabled: true });
+  await expect(page.getByRole('status')).toContainText('are on');
+  await addGroup(page, base, 'Project');
+  await addGroup(page, 'https://editor.test/team/*', 'Other');
+  const scope = group(page).getByRole('checkbox', { name: /Include subpages/i });
+  await expect(scope).toBeVisible();
+  await expect(scope).not.toBeChecked();
+  await expect(group(page, 2).getByRole('checkbox', {name: /Include subpages/i})).toHaveCount(0);
+  await scope.check();
+  await saved(page);
+  await page.reload();
+  await expect(scope).toBeChecked();
+  await expect(group(page).getByLabel(/Applies to$/i)).toHaveValue(base);
+  await openPreview(page);
+  const preview = page.getByLabel('URL to preview', { exact: true });
+  for (const [suffix, expected] of [['', 'Project'], ['/issues/42', 'Project'], ['-tools', 'Other']] as const) {
+    const url = base + suffix;
+    await preview.fill(url);
+    await expect(page.locator('#preview-grouping')).toContainText(expected);
+    const tab = await context.newPage();
+    await tab.goto(url);
+    await expect.poll(() => page.evaluate(async url => {
+      const [current] = await chrome.tabs.query({ url });
+      if (current && current.groupId >= 0) return (await chrome.tabGroups.get(current.groupId)).title;
+    }, url)).toBe(expected);
+  }
+  await scope.uncheck();
+  await saved(page);
+  await preview.fill(base + '/issues/42');
+  await expect(page.locator('#preview-grouping')).toHaveText('Grouping rule 2: Other');
+  await preview.fill(base);
+  await expect(page.locator('#preview-grouping')).toHaveText('Grouping rule 1: Project');
+  await scope.check();
+  await saved(page);
+  const address = group(page).getByLabel(/Applies to$/i);
+  await address.fill(base + '/*');
+  await address.press('Enter');
+  await saved(page);
+  await expect(scope).toHaveCount(0);
+  await expect(page.locator('#preview-grouping')).toHaveText('Grouping rule 2: Other');
 });
 
 test('both address fields accept shorthand, keep the caret and reopen with the saved scheme', async ({editor:{page}}) => {

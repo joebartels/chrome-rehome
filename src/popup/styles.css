@@ -52,9 +52,20 @@ footer button, #pause { color: var(--accent); }
 #refresh { font-size: 1.25rem; line-height: 1; }
 .recent-list { display: grid; list-style: none; padding: 0; margin: .25rem 0 0; max-height: 15rem; overflow: auto; }
 .recent-list:empty { display: none; }
-.recent-list li { display: grid; grid-template-columns: 1.1rem minmax(0,1fr) auto; gap: .15rem .45rem; padding: .55rem .2rem; }
+.recent-list li {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) fit-content(40%);
+  grid-template-areas:
+    "icon heading heading"
+    ".    title   recovery"
+    ".    detail  recovery";
+  gap: .12rem .45rem;
+  padding: .55rem .3rem;
+}
 .recent-list li + li { border-top: 1px solid var(--line); }
+.recent-action-heading { grid-area: heading; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .65rem; }
 .recent-list time, .recent-details { color: var(--muted); font-size: .82rem; }
-.recent-list svg { width: 1rem; margin-top: .16rem; fill: none; stroke: var(--muted); stroke-width: 1.7; }
-.recent-title, .recent-details { grid-column: 2 / -1; overflow-wrap: anywhere; }
-.recent-list button { grid-column: 2 / -1; justify-self: start; margin-top: .2rem; border: 1px solid var(--line); color: var(--accent); }
+.recent-list svg { grid-area: icon; width: 1rem; margin-top: .16rem; fill: none; stroke: var(--muted); stroke-width: 1.7; }
+.recent-title { grid-area: title; overflow-wrap: anywhere; }
+.recent-details { grid-area: detail; overflow-wrap: anywhere; }
+.recent-list button { grid-area: recovery; place-self: center end; overflow-wrap: anywhere; border: 1px solid var(--line); color: var(--accent); }

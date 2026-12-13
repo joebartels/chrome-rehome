@@ -1,4 +1,5 @@
 import { withDefaultHttps } from './address-input';
+import { subpageDirectory } from '../rules/url-pattern';
 import { describePatternTarget, describePolicyTarget, policyTargetText, readPolicyTarget } from './policy-target';
 import type { createOptionsController, RuleList } from './controller';
 import type { DraftError, EditorDraft } from './model';
@@ -35,6 +36,8 @@ export function createRuleRow(list: RuleList, id: string, controller: Controller
   const enabled = named<HTMLInputElement>('enabled');
   const match = named<HTMLInputElement>('match');
   const group = named<HTMLInputElement>('group');
+  const subpages = named<HTMLInputElement>('includeSubpages');
+  const subpagesLabel = subpages.closest('label')!;
   const help = node.querySelector<HTMLElement>('.target-help')!;
   const summary = help.querySelector<HTMLElement>('.target-summary')!;
   const wholeSite = help.querySelector<HTMLButtonElement>('.whole-site')!;
@@ -103,9 +106,14 @@ export function createRuleRow(list: RuleList, id: string, controller: Controller
   });
   if (grouping) {
     action.remove(); expand.remove(); options.remove();
+    subpages.setAttribute('aria-describedby', summary.id);
+    bind(subpages, 'Include subpages', () => controller.editRow('groupingRules', id, row => {
+      row.includeSubpages = subpages.checked;
+    }), true);
     group.placeholder = 'Group name';
     bind(group, 'group name', () => controller.editRow('groupingRules', id, row => { row.group = group.value; }), false);
   } else {
+    subpagesLabel.remove();
     group.closest('label')!.remove();
     bind(action, 'action', () => controller.editRow('duplicateRules', id, row => {
       row.action = action.value === 'allow' ? 'allow' : 'deduplicate';
@@ -145,6 +153,12 @@ export function createRuleRow(list: RuleList, id: string, controller: Controller
       // Keep the user's spelling and caret while the draft or autosave renders.
       if (withDefaultHttps(match.value) !== savedText) sync(match, savedText);
       const description = 'pattern' in rule ? describePatternTarget(rule.pattern) : describePolicyTarget(rule);
+      if ('pattern' in rule) {
+        const directory = description.summary && subpageDirectory(rule.pattern);
+        subpagesLabel.hidden = !directory;
+        subpages.checked = !!directory && rule.includeSubpages === true;
+        if (directory) description.summary = subpages.checked ? 'This page and pages under ' + directory : 'This page only';
+      }
       function renderFeedback(control: Field, line: HTMLElement, field: DraftError['field'], status = '') {
         const issue = errors.find(error => error.field === field);
         line.textContent = issue?.message ?? status;

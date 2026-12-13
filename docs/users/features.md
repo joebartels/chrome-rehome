@@ -44,7 +44,7 @@ On Chrome versions that support the tab-strip menu, **Toggle tab protection** en
 
 ## Recent actions
 
-The popup shows the last 12 verified tab closures and moves in your browsing context, newest first. Entries survive worker suspension and clear on extension or browser restart. You can use them while processing is paused.
+The popup shows the last five verified tab closures and moves in your browsing context, newest first. Entries survive worker suspension and clear on extension or browser restart. You can use them while processing is paused.
 
 **Reopen tab** opens the closed page’s address with **Allow duplicates** already enabled for that tab. It uses the original window if available, otherwise the popup’s window. The page loads afresh. Its form contents and back history cannot be recovered from the address.
 

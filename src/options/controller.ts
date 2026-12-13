@@ -15,6 +15,7 @@ export type EditorState = Readonly<{
   draft?: EditorDraft;
   validation?: DraftValidation;
   busy: boolean;
+  hasLocalEdits: boolean;
   conflict: boolean;
   conflictRow?: RowKey;
   message: string;
@@ -55,7 +56,7 @@ export function createOptionsController(repository: ReturnType<typeof createConf
       }
     }
     return { ...(saved ? { saved } : {}), ...(draft ? { draft, validation: validateDraft(draft) } : {}),
-      busy: pending > 0, conflict: !!conflictRow, ...(conflictRow ? { conflictRow: { ...conflictRow } } : {}),
+      busy: pending > 0, hasLocalEdits: changes.size > 0, conflict: !!conflictRow, ...(conflictRow ? { conflictRow: { ...conflictRow } } : {}),
       message, canRetry: !!retryAction, canUndo: !!undoAction };
   }
   function emit(): void {
@@ -122,8 +123,12 @@ export function createOptionsController(repository: ReturnType<typeof createConf
     } else if (result === 'invalid') {
       message = 'This edit conflicts with another rule or a settings limit. Check the rule and try again.';
     } else if (result !== 'ok' || repository.getCurrent()?.state.kind !== 'ready') {
-      message = 'Couldn’t save or verify this change.';
-      retryAction = retry;
+      if (edit.kind === 'replace') {
+        message = 'Couldn’t verify the import. Check the saved settings, then choose the backup again if needed.';
+      } else {
+        message = 'Couldn’t save or verify this change.';
+        retryAction = retry;
+      }
     } else {
       conflictRow = undefined;
       message = 'Saved';
@@ -233,8 +238,20 @@ export function createOptionsController(repository: ReturnType<typeof createConf
     if (!draft) return Promise.resolve();
     return commitControl({ kind: 'feature', feature, before: draft[feature], after });
   }
+  async function readSavedSettings(): Promise<Config | undefined> {
+    // Leaving a text field can queue an autosave just before the export click.
+    await queue;
+    if (disposed) return;
+    const state = await repository.load();
+    return state.kind === 'ready' ? state.config : undefined;
+  }
+  function replaceSettings(before: Config, after: Config): Promise<void> {
+    if (disposed || pending || changes.size || saved?.kind !== 'ready') return Promise.resolve();
+    clearUndo();
+    return schedule(() => persist({ kind: 'replace', before, after }, () => { message = 'Settings imported.'; }));
+  }
   return {
-    ready, getState, addRow, editRow, commitRow, discardRow, removeRow, moveRow, setFeature,
+    ready, getState, addRow, editRow, commitRow, discardRow, removeRow, moveRow, setFeature, readSavedSettings, replaceSettings,
     retry: () => retryAction?.() ?? Promise.resolve(),
     undo(): Promise<void> {
       const edit = undoAction;

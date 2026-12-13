@@ -57,9 +57,25 @@ test('popup page prepares manual protection while paused, toggles global process
   await popup.keyboard.press('Tab'); await expect(popup.getByRole('switch',{name:'Auto-grouping tabs',exact:true})).toBeFocused();
   await popup.keyboard.press('Shift+Tab'); await expect(popup.getByRole('switch',{name:'Processing',exact:true})).toBeFocused();
   expect(await popup.getByRole('switch',{name:'Processing',exact:true}).evaluate(element=>getComputedStyle(element).outlineStyle)).toBe('solid');
+  const header = await popup.locator('.masthead').evaluate(element => ({
+    content: element.scrollWidth, available: element.clientWidth,
+  }));
+  expect(header.content).toBeLessThanOrEqual(header.available);
   expect(await popup.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await screenshot(popup,info,'enlarged-keyboard');
 }));
+test('Recent actions shows the newest five entries in order', async () => fixture(async ({popup, options}) => {
+  await options.evaluate(async () => {
+    const time = Date.now();
+    const actions = [6, 5, 4, 3, 2, 1].map(n => ({
+      kind: 'closed', id: String(n), time: time - (6 - n), title: `Page ${n}`, site: 'example.com',
+      state: 'available', url: `https://example.com/${n}`, windowId: 1
+    }));
+    await chrome.storage.session.set({chromeReHomeActions: actions});
+  });
+  await expect(popup.locator('#recent-list .recent-title')).toHaveText(['Page 6', 'Page 5', 'Page 4', 'Page 3', 'Page 2']);
+}));
+
 test('the three popup switches share feature choices with Settings while processing is paused', async () => fixture(async ({popup,options}) => {
   const processing = popup.getByRole('switch', {name:'Processing', exact:true});
   const grouping = popup.getByRole('switch', {name:'Auto-grouping tabs'});
