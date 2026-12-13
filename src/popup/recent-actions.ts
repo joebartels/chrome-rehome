@@ -1,6 +1,8 @@
 import { historyKey, readActions, type RecentAction } from '../browser/action-history';
 import { canUndoMove } from '../browser/action-recovery';
 
+const visibleActionLimit = 5;
+
 type Api = Pick<typeof chrome, 'storage' | 'tabs' | 'windows' | 'tabGroups' | 'webNavigation' | 'runtime'>;
 export function mountRecentActions(api: Api, elements: { list: HTMLUListElement; status: HTMLElement; retry: HTMLButtonElement }) {
   const {list, status, retry} = elements;
@@ -32,7 +34,8 @@ export function mountRecentActions(api: Api, elements: { list: HTMLUListElement;
       if (window.type !== 'normal' || window.id === undefined) throw Error();
       const windowId = window.id;
       sessionKey = historyKey(window.incognito);
-      const rows = await readActions(api.storage.session, window.incognito);
+      const history = await readActions(api.storage.session, window.incognito);
+      const rows = history.slice(0, visibleActionLimit);
       const available = await Promise.all(rows.map(row => row.state === 'available' &&
         (row.kind === 'closed' || canUndoMove(api, row, window.incognito))));
       if (disposed || read !== generation) return;
@@ -94,7 +97,10 @@ export function mountRecentActions(api: Api, elements: { list: HTMLUListElement;
       } catch { feedback = 'Recovery could not be verified. Check your tabs.'; }
       finally { busy = false; if (!disposed) void refresh(); }
     });
-    item.append(icon,label,time,title,details,button);
+    const heading = doc.createElement('div');
+    heading.className = 'recent-action-heading';
+    heading.append(label, time);
+    item.append(icon, heading, title, details, button);
     return item;
   }
   const stored = (changes: Record<string, unknown>, area: string) => { if (area === 'session' && Object.hasOwn(changes, sessionKey)) schedule(); };
