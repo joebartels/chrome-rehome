@@ -2,6 +2,9 @@
 // continue to require the full addresses understood by the production matchers.
 export function withDefaultHttps(value: string): string {
   if (!value || value.trim() !== value || value.startsWith('*://')) return value;
+  // Some browsers percent-encode spaces in a host. Only infer HTTPS for a
+  // single authority; spaces in a path or query are valid shorthand.
+  if (/^(?:\/\/)?[^/?#]*\s/u.test(value)) return value;
   if (value.startsWith('//')) return 'https:' + value;
   if (/^(?:[/?#]|\.{1,2}(?:\/|$))/.test(value)) return value;
 

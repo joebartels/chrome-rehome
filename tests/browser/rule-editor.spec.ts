@@ -203,6 +203,50 @@ test('grouping describes Applies to while typing and saves the explicit whole-si
   await expect(page.locator('#preview-grouping')).toContainText('Reading');
 });
 
+test('Include subpages persists one rule and agrees with live grouping at path boundaries', async ({editor:{context, page}}) => {
+  const base = 'https://editor.test/team/project';
+  await seed(page, { ...empty, enabled: true });
+  await expect(page.getByRole('status')).toContainText('are on');
+  await addGroup(page, base, 'Project');
+  await addGroup(page, 'https://editor.test/team/*', 'Other');
+  const scope = group(page).getByRole('checkbox', { name: /Include subpages/i });
+  await expect(scope).toBeVisible();
+  await expect(scope).not.toBeChecked();
+  await expect(group(page, 2).getByRole('checkbox', {name: /Include subpages/i})).toHaveCount(0);
+  await scope.check();
+  await saved(page);
+  await page.reload();
+  await expect(scope).toBeChecked();
+  await expect(group(page).getByLabel(/Applies to$/i)).toHaveValue(base);
+  await openPreview(page);
+  const preview = page.getByLabel('URL to preview', { exact: true });
+  for (const [suffix, expected] of [['', 'Project'], ['/issues/42', 'Project'], ['-tools', 'Other']] as const) {
+    const url = base + suffix;
+    await preview.fill(url);
+    await expect(page.locator('#preview-grouping')).toContainText(expected);
+    const tab = await context.newPage();
+    await tab.goto(url);
+    await expect.poll(() => page.evaluate(async url => {
+      const [current] = await chrome.tabs.query({ url });
+      if (current && current.groupId >= 0) return (await chrome.tabGroups.get(current.groupId)).title;
+    }, url)).toBe(expected);
+  }
+  await scope.uncheck();
+  await saved(page);
+  await preview.fill(base + '/issues/42');
+  await expect(page.locator('#preview-grouping')).toHaveText('Grouping rule 2: Other');
+  await preview.fill(base);
+  await expect(page.locator('#preview-grouping')).toHaveText('Grouping rule 1: Project');
+  await scope.check();
+  await saved(page);
+  const address = group(page).getByLabel(/Applies to$/i);
+  await address.fill(base + '/*');
+  await address.press('Enter');
+  await saved(page);
+  await expect(scope).toHaveCount(0);
+  await expect(page.locator('#preview-grouping')).toHaveText('Grouping rule 2: Other');
+});
+
 test('both address fields accept shorthand, keep the caret and reopen with the saved scheme', async ({editor:{page}}) => {
   await addGroupButton(page).click();
   const field = group(page).getByLabel(/Applies to$/i);

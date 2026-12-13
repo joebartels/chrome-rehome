@@ -1,6 +1,6 @@
 import { compileUrlPattern } from './url-pattern';
 
-export type GroupingRule = Readonly<{ id?: string; pattern: string; group: string; enabled?: boolean }>;
+export type GroupingRule = Readonly<{ id?: string; pattern: string; group: string; enabled?: boolean; includeSubpages?: boolean }>;
 
 type Compilation =
   | { kind: 'ready'; rules: readonly GroupingRule[]; match(url: string): GroupingRule | undefined }
@@ -35,21 +35,29 @@ export function compileGroupingRules(raw: unknown): Compilation {
     const value: unknown = raw[ruleIndex];
     if (value === null || typeof value !== 'object' || Array.isArray(value) ||
       !Object.hasOwn(value, 'pattern') || !Object.hasOwn(value, 'group') ||
-      Reflect.ownKeys(value).length !== 2 + Number(Object.hasOwn(value, 'enabled')) + Number(Object.hasOwn(value, 'id')) ||
+      Reflect.ownKeys(value).some(key => !['pattern', 'group', 'id', 'enabled', 'includeSubpages'].includes(String(key))) ||
       (Object.hasOwn(value, 'enabled') && typeof (value as Record<string, unknown>).enabled !== 'boolean')) {
       return { kind: 'invalid', ruleIndex, message: 'A grouping rule requires a pattern and group, with an optional ID and enabled flag.' };
     }
     const { id, pattern, group, enabled } = value as Record<string, unknown>;
+    const includeSubpages = Object.hasOwn(value, 'includeSubpages') && (value as Record<string, unknown>).includeSubpages;
+    if (typeof includeSubpages !== 'boolean') {
+      return { kind: 'invalid', ruleIndex, field: 'pattern', message: 'Include subpages must be a boolean.' };
+    }
     if (Object.hasOwn(value, 'id') && (typeof id !== 'string' || !validText(id, 128))) {
       return { kind: 'invalid', ruleIndex, message: 'Invalid rule ID.' };
     }
     if (typeof pattern !== 'string') return { kind: 'invalid', ruleIndex, field: 'pattern', message: 'Pattern must be text.' };
     try {
-      const patterns = compileUrlPattern(pattern);
+      const patterns = compileUrlPattern(pattern, includeSubpages);
       if (typeof group !== 'string') return { kind: 'invalid', ruleIndex, field: 'group', message: 'Group name must be text.' };
       const error = groupNameError(group);
       if (error) return { kind: 'invalid', ruleIndex, field: 'group', message: error };
-      entries.push({ rule: Object.freeze({ pattern, group, ...(Object.hasOwn(value, 'id') ? { id: id as string } : {}), ...(Object.hasOwn(value, 'enabled') ? { enabled: enabled as boolean } : {}) }), patterns });
+      entries.push({ rule: Object.freeze({ pattern, group,
+        ...(Object.hasOwn(value, 'id') ? { id: id as string } : {}),
+        ...(Object.hasOwn(value, 'enabled') ? { enabled: enabled as boolean } : {}),
+        ...(includeSubpages ? { includeSubpages } : {}),
+      }), patterns });
     } catch (error) {
       return { kind: 'invalid', ruleIndex, field: 'pattern', message: error instanceof Error ? error.message : 'Invalid URL pattern.' };
     }

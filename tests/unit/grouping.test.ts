@@ -10,6 +10,37 @@ function ready(raw: unknown) {
 }
 
 describe('grouping rules', () => {
+  it.each(['project', 'project/'])('includes the page and its descendants for %s when opted in', path => {
+    const origin = 'https://example.com:8443';
+    const rule = { pattern: origin + '/team/' + path, group: 'Project', includeSubpages: true };
+    const compiled = ready([rule, { pattern: origin + '/team/*', group: 'Other' }]);
+    for (const suffix of ['', '/', '?sort=new#top', '/issues/42?q=a#b']) {
+      expect(compiled.match(origin + '/team/project' + suffix)?.group).toBe('Project');
+    }
+    for (const suffix of ['-tools', '%2Fissues', '/../other']) {
+      expect(compiled.match(origin + '/team/project' + suffix)?.group).toBe('Other');
+    }
+    expect(compiled.match('https://example.com/team/project/issues')).toBeUndefined();
+    expect(compiled.match('http://example.com:8443/team/project/issues')).toBeUndefined();
+  });
+
+  it('preserves literal path components when including subpages', () => {
+    const rule = { pattern: 'https://example.com/archive/../:name/%2A', group: 'Literal', includeSubpages: true };
+    const compiled = ready([rule]);
+    expect(compiled.match('https://example.com/:name/%2A/child')?.group).toBe('Literal');
+    expect(compiled.match('https://example.com/other/%2A/child')).toBeUndefined();
+    expect(compiled.match('https://example.com/:name/another/child')).toBeUndefined();
+  });
+
+  it.each([
+    { pattern: 'https://example.com/docs', includeSubpages: 'true' },
+    { pattern: 'https://example.com/', includeSubpages: true },
+    { pattern: 'https://example.com/docs/*', includeSubpages: true },
+    { pattern: 'https://*.example.com/docs', includeSubpages: true },
+  ])('rejects an invalid subpage setting %j', rule => {
+    expect(compileGroupingRules([{ ...rule, group: 'Project' }])).toMatchObject({ kind: 'invalid', ruleIndex: 0 });
+  });
+
   it.each(groupingCases)('pattern %s against %s matches=%s', (pattern, url, matches) => {
     expect(ready([{ pattern, group: 'BarTab' }]).match(url)?.group).toBe(matches ? 'BarTab' : undefined);
   });

@@ -1,4 +1,5 @@
 import { withDefaultHttps } from './address-input';
+import { subpageDirectory } from '../rules/url-pattern';
 import { policyTargetText } from './policy-target';
 import { parseConfig, type Config } from '../config/schema';
 import { compileGroupingRules, groupNameError, parseGroupingCandidate } from '../rules/grouping';
@@ -8,7 +9,7 @@ export type EditorDraft = {
   enabled: boolean;
   groupingEnabled: boolean;
   deduplicationEnabled: boolean;
-  groupingRules: { id: string; enabled: boolean; pattern: string; group: string }[];
+  groupingRules: { id: string; enabled: boolean; pattern: string; group: string; includeSubpages?: boolean }[];
   duplicateRules: { id: string; scope?: DuplicateScope; action?: DuplicateAction; enabled: boolean; match: string; ignoredQueryNames: string;
     ignoreAllQueryParameters?: boolean; ignoreFragment: boolean; ignoreTrailingSlash: boolean; sortQueryParameters: boolean }[];
 };
@@ -44,7 +45,8 @@ export function createDraft(config: Config): EditorDraft {
 }
 
 export function validateDraft(draft: EditorDraft): DraftValidation {
-  const groupingRules = draft.groupingRules.map(rule => ({ ...rule }));
+  const groupingRules = draft.groupingRules.map(({ includeSubpages, ...rule }) =>
+    includeSubpages && subpageDirectory(rule.pattern) ? { ...rule, includeSubpages } : rule);
   const duplicateRules = draft.duplicateRules.map(({ ignoredQueryNames, ...rule }) => ({
     ...rule, ignoreQueryParameters: ignoredQueryNames === '' ? [] : ignoredQueryNames.split(/\r\n|\r|\n/),
   }));

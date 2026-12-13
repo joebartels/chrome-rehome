@@ -16,6 +16,8 @@ The trash button removes the rule, policy or session exception represented by it
 
 Choose **Add rule**, enter a URL pattern in **Applies to**, and enter a group name. The description under the field shows which pages will join that group. For a homepage, **Use entire site** expands the rule to all paths on the same scheme, hostname and port. The first enabled matching rule wins. Use the arrows to put a specific rule above a broader one.
 
+For one page and everything underneath it, enter the page address and check **Include subpages**. For example, `example.com/team/project` covers the project page and `/team/project/issues/42`. A sibling such as `/team/project-tools` can match a later rule. The checkbox starts off and appears for page addresses with a path. Wildcard patterns keep their own matching behavior.
+
 | Pattern | Matches |
 | --- | --- |
 | `https://example.com/projects/*` | Paths under `/projects/`, including nested paths. |

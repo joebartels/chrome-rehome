@@ -61,7 +61,8 @@ export function parseSettingsEdit(value: unknown): SettingsEdit | undefined {
 export function sameRule(a: SavedRule | undefined, b: SavedRule | undefined): boolean {
   if (!a || !b) return a === b;
   if (a.id !== b.id || a.enabled !== b.enabled) return false;
-  if ('group' in a || 'group' in b) return 'group' in a && 'group' in b && a.pattern === b.pattern && a.group === b.group;
+  if ('group' in a || 'group' in b) return 'group' in a && 'group' in b && a.pattern === b.pattern &&
+    a.group === b.group && (a.includeSubpages ?? false) === (b.includeSubpages ?? false);
   return a.match === b.match && a.scope === b.scope && a.action === b.action && a.ignoreFragment === b.ignoreFragment &&
     a.ignoreTrailingSlash === b.ignoreTrailingSlash && a.sortQueryParameters === b.sortQueryParameters &&
     (a.ignoreAllQueryParameters ?? false) === (b.ignoreAllQueryParameters ?? false) &&
